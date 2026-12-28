@@ -1,0 +1,3620 @@
+export struct CategoryModel {
+    id: int,
+    name: string,
+    icon_key: string,
+    icon_path: string,
+    active_count: int,
+}
+
+export struct CardItemModel {
+    id: int,
+    category_id: int,
+    category_name: string,
+    name: string,
+    item_type: string,
+    click_count: int,
+    icon: image,
+}
+
+export struct InboxItemModel {
+    name: string,
+    original_name: string,
+    path: string,
+    desc: string,
+    checked: bool,
+    icon: image,
+}
+
+export struct IconPresetModel {
+    key: string,
+    label: string,
+    svg_path: string,
+}
+
+export struct ThemePresetModel {
+    key: string,
+    name: string,
+    primary: color,
+    accent: color,
+}
+
+export struct BgPresetModel {
+    key: string,
+    name: string,
+    c0: color,
+    c1: color,
+}
+
+export struct BrokenItemModel {
+    id: int,
+    name: string,
+    category_name: string,
+    reason: string,
+}
+
+component VectorIcon inherits Rectangle {
+    in property <string> path-data;
+    in property <color> icon-color: #e2e8f0;
+    in property <length> icon-size: 16px;
+    width: icon-size;
+    height: icon-size;
+    background: transparent;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.path-data;
+        stroke: root.icon-color;
+        stroke-width: 1.9px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+}
+
+component HubBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon-path: "";
+    in property <color> bg: #172033;
+    in property <color> bg-hover: #25334d;
+    in property <color> border-col: #334155;
+    in property <color> border-hover: #475569;
+    in property <color> text-col: #e2e8f0;
+    in property <bool> enabled: true;
+    in property <length> h-pad: 11px;
+    in property <length> v-pad: 5px;
+    in property <length> font-sz: 12.5px;
+    callback clicked();
+
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: !enabled ? #1e293b : (ta.has-hover ? border-hover : border-col);
+    background: !enabled ? #0f172a : (ta.pressed ? bg : (ta.has-hover ? bg-hover : bg));
+    opacity: enabled ? 1.0 : 0.45;
+    height: 30px;
+    horizontal-stretch: 0;
+
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: root.h-pad;
+        padding-right: root.h-pad;
+        padding-top: root.v-pad;
+        padding-bottom: root.v-pad;
+        spacing: 5px;
+        alignment: center;
+
+        if icon-path != "": VectorIcon {
+            y: (parent.height - self.height) / 2;
+            path-data: root.icon-path;
+            icon-color: root.text-col;
+            icon-size: 14px;
+        }
+        if text != "": Text {
+            text: root.text;
+            color: root.text-col;
+            font-size: root.font-sz;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component DarkInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    in property <color> focus-border: #38bdf8;
+    in property <bool> show-clear: false;
+    in property <bool> show-search-icon: false;
+    callback edited(string);
+    callback accepted(string);
+
+    background: #090e1a;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: inp.has-focus ? focus-border : #2a364e;
+    height: 32px;
+
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        if root.show-search-icon: VectorIcon {
+            y: (parent.height - self.height) / 2;
+            path-data: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35";
+            icon-color: inp.has-focus ? root.focus-border : #64748b;
+            icon-size: 14px;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "": Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: #64748b;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            inp := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                color: #f8fafc;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+
+        if root.show-clear && root.text != "": Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: clr-ta.has-hover ? #334155 : transparent;
+            Text {
+                text: "×";
+                color: #94a3b8;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            clr-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                }
+            }
+        }
+    }
+
+    public function focus-input() {
+        inp.focus();
+    }
+}
+
+component DarkCheckBox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> label: "";
+    in property <color> accent-color: #38bdf8;
+    in property <color> primary-color: #0284c7;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    height: 22px;
+    background: transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: root.checked ? root.accent-color : (cb-ta.has-hover ? #64748b : #475569);
+            background: root.checked ? root.primary-color : #090e1a;
+
+            animate background { duration: 140ms; easing: ease-out; }
+            animate border-color { duration: 140ms; easing: ease-out; }
+
+            if root.checked: Path {
+                width: 12px;
+                height: 12px;
+                x: 2px;
+                y: 2px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M20 6 9 17l-5-5";
+                stroke: #ffffff;
+                stroke-width: 3px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+
+        if root.label != "": Text {
+            text: root.label;
+            color: #e2e8f0;
+            font-size: 12.5px;
+            vertical-alignment: center;
+        }
+    }
+
+    cb-ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+component HubScrollBar inherits Rectangle {
+    in property <length> viewport-size: 1px;
+    in property <length> content-size: 1px;
+    in-out property <length> scroll-pos: 0px;
+    in property <color> thumb-color: #64748b;
+    in property <color> thumb-hover-color: #38bdf8;
+
+    property <bool> is-scrollable: root.content-size > root.viewport-size + 2px;
+    property <length> max-scroll: Math.max(1px, root.content-size - root.viewport-size);
+    property <length> thumb-h: Math.max(28px, Math.min(root.height, root.height * (root.viewport-size / Math.max(1px, root.content-size))));
+    property <length> track-range: Math.max(1px, root.height - root.thumb-h);
+    property <float> progress: Math.max(0.0, Math.min(1.0, (-root.scroll-pos) / root.max-scroll));
+    property <length> thumb-y: root.progress * root.track-range;
+
+    visible: root.is-scrollable;
+    width: (bar-ta.has-hover || bar-ta.pressed) ? 8px : 5px;
+    background: (bar-ta.has-hover || bar-ta.pressed) ? #ffffff10 : transparent;
+    border-radius: 4px;
+
+    animate width { duration: 120ms; easing: ease-out; }
+    animate background { duration: 120ms; easing: ease-out; }
+
+    Rectangle {
+        x: 0px;
+        y: root.thumb-y;
+        width: parent.width;
+        height: root.thumb-h;
+        border-radius: parent.width / 2;
+        background: (bar-ta.has-hover || bar-ta.pressed) ? root.thumb-hover-color : root.thumb-color;
+        opacity: bar-ta.pressed ? 0.95 : (bar-ta.has-hover ? 0.85 : 0.48);
+
+        animate opacity { duration: 120ms; easing: ease-out; }
+        animate background { duration: 120ms; easing: ease-out; }
+    }
+
+    bar-ta := TouchArea {
+        property <length> grab-offset: 0px;
+        mouse-cursor: pointer;
+
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                if self.mouse-y >= root.thumb-y && self.mouse-y <= root.thumb-y + root.thumb-h {
+                    self.grab-offset = self.mouse-y - root.thumb-y;
+                } else {
+                    self.grab-offset = root.thumb-h / 2;
+                    let r = Math.max(0.0, Math.min(1.0, (self.mouse-y - self.grab-offset) / root.track-range));
+                    root.scroll-pos = -(r * root.max-scroll);
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                let r = Math.max(0.0, Math.min(1.0, (self.mouse-y - self.grab-offset) / root.track-range));
+                root.scroll-pos = -(r * root.max-scroll);
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "DesktopHub";
+    preferred-width: 1320px;
+    preferred-height: 820px;
+    min-width: 1080px;
+    min-height: 680px;
+    no-frame: true;
+    resize-border-width: 6px;
+    background: transparent;
+    default-font-family: "Microsoft YaHei UI";
+    forward-focus: root-focus;
+
+    // --- 主题与背景状态 ---
+    in property <color> accent-color: #38bdf8;
+    in property <color> primary-color: #0284c7;
+    in property <color> pressed-color: #0369a1;
+
+    in property <color> panel-window-bg: #0a0e17;
+    in property <color> panel-title-bg: #0f1626;
+    in property <color> panel-cat-bg: #0d1322;
+    in property <color> panel-drawer-bg: #0d1423;
+    in property <color> panel-card-bg: #141d31;
+    in property <color> panel-card-hover-bg: #1b2742;
+    in property <color> panel-bottom-bg: #0f1626;
+    in property <color> panel-popover-bg: #131c30;
+    in property <color> panel-elevated-bg: #182238;
+    in property <color> border-subtle: #1e293b;
+    in property <color> border-default: #334155;
+    in property <color> accent-soft: #38bdf829;
+    in property <color> accent-border: #38bdf880;
+
+    in property <string> bg-mode: "default"; // "default" | "preset" | "custom"
+    in property <color> bg-grad-c0: #081b29;
+    in property <color> bg-grad-c1: #0f2b46;
+    in property <color> bg-grad-c2: #041525;
+    in property <image> bg-wallpaper;
+    in property <bool> has-wallpaper: false;
+    in-out property <float> bg-overlay-opacity: 0.65;
+
+    // --- 业务数据模型 ---
+    in property <[CategoryModel]> categories: [];
+    in property <int> selected-category-id: -1; // -1 表示全部
+    in property <[CardItemModel]> cards: [];
+    in property <[InboxItemModel]> inbox-items: [];
+    in property <int> inbox-total: 0;
+    in property <int> archived-total: 0;
+    in property <int> checked-count: 0;
+    in property <bool> all-inbox-checked: false;
+
+    in-out property <bool> show-drawer: true;
+    in-out property <int> right-page: 0; // 0: 卡片工作台, 1: 分类管理中心
+    in-out property <string> search-keyword: "";
+    in-out property <string> drawer-filter: "";
+    in-out property <string> status-tip: "";
+    in property <bool> is-top-docked: false;
+    in property <bool> allow-card-drag: false;
+
+    // --- 新建分类浮层 ---
+    in-out property <bool> show-create-popover: false;
+    in-out property <string> new-cat-name: "";
+    in property <string> new-cat-icon-key: "📁";
+    in property <string> new-cat-icon-path: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z";
+
+    // --- 分类管理行内确认删除 ---
+    in-out property <int> confirm-delete-cat-id: -1;
+
+    // --- 底部删除确认横幅 ---
+    in-out property <bool> show-delete-toast: false;
+    in property <string> delete-toast-text: "";
+
+    // --- 通用弹出菜单状态 ---
+    // menu-mode: "" | "single-archive" | "batch-archive" | "card-ctx" | "tab-ctx"
+    in-out property <string> menu-mode: "";
+    in-out property <length> menu-x: 200px;
+    in-out property <length> menu-y: 200px;
+    in-out property <int> menu-target-id: -1;
+    in-out property <int> menu-target-category-id: -1;
+    in-out property <string> menu-target-name: "";
+    in-out property <string> menu-target-item-type: "";
+    in-out property <bool> menu-show-move-cats: false;
+
+    // --- 图标选择器弹窗 ---
+    in-out property <bool> show-icon-picker: false;
+    in-out property <int> icon-picker-cat-id: -1; // -1 表示新建分类浮层使用
+    in property <[IconPresetModel]> preset-icons: [];
+
+    // --- 外观设置弹窗 ---
+    in-out property <bool> show-settings-modal: false;
+    in property <[ThemePresetModel]> theme-presets: [];
+    in property <[BgPresetModel]> bg-presets: [];
+    in-out property <string> cur-theme-key: "sky";
+    in-out property <bool> cur-glass: false;
+    in-out property <bool> cur-autostart: false;
+    in-out property <string> cur-bg-mode: "default";
+    in-out property <string> cur-bg-preset: "aurora";
+    in-out property <string> cur-bg-image-name: "未选择图片文件";
+    in-out property <float> cur-bg-opacity: 0.65;
+    in-out property <bool> cur-hotkey-enabled: true;
+    in-out property <string> cur-hotkey-preset: "alt_q";
+    in-out property <bool> cur-auto-clean: true;
+
+    // --- 外部文件拖入状态 ---
+    in-out property <bool> is-file-drop-hover: false;
+    in-out property <int> pending-drop-count: 0;
+
+    // --- 卡片重命名弹窗 ---
+    in-out property <bool> show-rename-modal: false;
+    in-out property <int> rename-item-id: -1;
+    in-out property <string> rename-item-name: "";
+
+    // --- 失效卡片（死链）巡检与清理弹窗 ---
+    in property <[BrokenItemModel]> broken-items: [];
+    in property <int> broken-count: 0;
+    in-out property <bool> show-broken-modal: false;
+
+    // --- 拖拽与悬停 Tooltip 内部状态 ---
+    property <int> drag-card-from: -1;
+    property <int> drag-card-to: -1;
+    in-out property <bool> is-dragging-card: false;
+    in-out property <int> drag-auto-scroll-dir: 0; // -1: 向上滚, 0: 停止, 1: 向下滚
+    property <image> drag-ghost-icon;
+    property <string> drag-ghost-name: "";
+    property <length> drag-ghost-x: 0px;
+    property <length> drag-ghost-y: 0px;
+    property <length> drag-pointer-x: 0px;
+    property <length> drag-pointer-y: 0px;
+
+    // 网格布局共享度量（避免跨条件域访问内部元素）
+    property <length> grid-pad: 12px;
+    property <length> cell-w: 128px;
+    property <length> cell-h: 118px;
+    in-out property <length> grid-view-w: 880px;
+    in-out property <length> grid-view-h: 680px;
+    in-out property <length> grid-scroll-y: 0px;
+    property <int> grid-cols: Math.max(1, Math.floor((root.grid-view-w - root.grid-pad * 2) / root.cell-w));
+    property <int> grid-rows: Math.max(1, Math.ceil(root.cards.length / root.grid-cols));
+    property <length> grid-start-x: Math.max(root.grid-pad, (root.grid-view-w - root.grid-cols * root.cell-w) / 2);
+    property <length> grid-content-h: root.cards.length == 0 ? root.grid-view-h : root.grid-pad * 2 + root.grid-rows * root.cell-h;
+
+    property <int> drag-cat-from: -1;
+    property <int> drag-cat-to: -1;
+    in-out property <bool> is-dragging-cat: false;
+    in-out property <int> drag-cat-auto-scroll-dir: 0; // -1: 向左滚, 0: 停止, 1: 向右滚
+    property <length> drag-cat-width: 96px;
+    property <length> drag-cat-ghost-x: 0px;
+    property <length> drag-cat-ghost-y: 0px;
+    property <length> drag-cat-pointer-x: 0px;
+    property <length> drag-cat-view-px: 0px;
+    property <string> drag-cat-ghost-name: "";
+    property <string> drag-cat-ghost-icon-path: "";
+    property <int> drag-cat-ghost-count: 0;
+    property <bool> drag-cat-ghost-active: false;
+
+    in-out property <bool> show-card-tooltip: false;
+    in-out property <int> hovered-card-id: -1;
+    in-out property <string> hovered-card-name: "";
+    in-out property <string> hovered-card-meta: "";
+    in-out property <length> hovered-card-x: 0px;
+    in-out property <length> hovered-card-y: 0px;
+
+    function update-drag-target() {
+        let gx = root.drag-pointer-x;
+        let gy = root.drag-pointer-y - root.grid-scroll-y;
+        let tc = Math.max(0, Math.min(root.grid-cols - 1, Math.floor((gx - root.grid-start-x) / root.cell-w)));
+        let tr = Math.max(0, Math.floor((gy - root.grid-pad) / root.cell-h));
+        root.drag-card-to = Math.max(0, Math.min(root.cards.length - 1, tr * root.grid-cols + tc));
+    }
+
+    public function tick-drag-autoscroll() {
+        if root.is-dragging-card && root.drag-auto-scroll-dir != 0 {
+            let min-y = Math.min(0px, root.grid-view-h - root.grid-content-h);
+            if root.drag-auto-scroll-dir < 0 {
+                root.grid-scroll-y = Math.min(0px, root.grid-scroll-y + 9px);
+                if root.grid-scroll-y >= 0px {
+                    root.drag-auto-scroll-dir = 0;
+                }
+            } else {
+                root.grid-scroll-y = Math.max(min-y, root.grid-scroll-y - 9px);
+                if root.grid-scroll-y <= min-y {
+                    root.drag-auto-scroll-dir = 0;
+                }
+            }
+            root.update-drag-target();
+        }
+        if root.is-dragging-cat && root.drag-cat-auto-scroll-dir != 0 {
+            let min-x = Math.min(0px, cat-scroll.width - cat-scroll.content-width);
+            if root.drag-cat-auto-scroll-dir < 0 {
+                cat-scroll.content-x = Math.min(0px, cat-scroll.content-x + 8px);
+                if cat-scroll.content-x >= 0px {
+                    root.drag-cat-auto-scroll-dir = 0;
+                }
+            } else {
+                cat-scroll.content-x = Math.max(min-x, cat-scroll.content-x - 8px);
+                if cat-scroll.content-x <= min-x {
+                    root.drag-cat-auto-scroll-dir = 0;
+                }
+            }
+            root.drag-cat-pointer-x = root.drag-cat-view-px - cat-scroll.content-x;
+        }
+    }
+
+    // --- 回调接口 ---
+    callback window-drag-start(length, length);
+    callback window-drag-move(length, length);
+    callback window-drag-end();
+    callback window-enter();
+    callback window-leave();
+    callback hide-to-tray();
+    callback escape-window();
+    callback ensure-anim-timer();
+    callback notify-status-tip(string);
+
+    callback search-changed(string);
+    callback search-enter();
+    callback toggle-drawer();
+    callback open-storage();
+    callback open-settings();
+
+    callback switch-category(int);
+    callback reorder-category(int, int);
+    callback submit-create-category(string);
+    callback update-category-name(int, string);
+    callback swap-category(int, int);
+    callback delete-category(int);
+    callback select-icon(int, string);
+
+    callback scan-desktop();
+    callback drawer-filter-changed(string);
+    callback toggle-inbox-check(int);
+    callback toggle-select-all();
+    callback archive-single(int, int); // (inbox_idx, cat_id)
+    callback archive-batch(int);       // (cat_id)
+    callback archive-dropped-to-category(int);
+    callback cancel-dropped-archive();
+
+    callback launch-item(int);
+    callback launch-item-admin(int);
+    callback reorder-card(int, int);
+    callback rename-item(int, string);
+    callback scan-broken-items();
+    callback clean-broken-items();
+    callback restore-item(int);
+    callback open-item-location(int);
+    callback copy-item-path(int);
+    callback change-item-category(int, int);
+    callback request-trash-item(int);
+    callback request-trash-inbox(int);
+    callback confirm-trash-item();
+
+    callback select-theme-preset(string);
+    callback toggle-glass(bool);
+    callback toggle-autostart(bool);
+    callback toggle-hotkey(bool);
+    callback select-hotkey-preset(string);
+    callback toggle-auto-clean(bool);
+    callback select-bg-mode(string);
+    callback select-bg-preset(string);
+    callback pick-wallpaper();
+    callback change-bg-opacity(float);
+    callback reset-appearance();
+
+    // 主圆角容器（圆角 8px 与 Win11 原生 DWMWCP_ROUND 完美贴合）
+    shell := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 8px;
+        clip: true;
+        border-width: 1px;
+        border-color: root.border-default;
+        background: bg-mode == "preset"
+            ? @linear-gradient(135deg, bg-grad-c0 0%, bg-grad-c1 50%, bg-grad-c2 100%)
+            : root.panel-window-bg;
+
+        // 自定义壁纸层
+        if bg-mode == "custom" && has-wallpaper: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.bg-wallpaper;
+            image-fit: cover;
+        }
+        if bg-mode == "custom" && has-wallpaper: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #0b0f19;
+            opacity: root.bg-overlay-opacity;
+        }
+
+        // 全窗悬停感应（用于吸顶模式移入展开、移出延迟收起）
+        TouchArea {
+            moved => { root.window-enter(); }
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.move {
+                    root.window-enter();
+                } else if ev.kind == PointerEventKind.cancel {
+                    root.window-leave();
+                }
+            }
+        }
+
+        root-focus := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            capture-key-pressed(event) => {
+                if event.modifiers.control && (event.text == "f" || event.text == "F") {
+                    root.show-settings-modal = false;
+                    root.show-icon-picker = false;
+                    root.show-rename-modal = false;
+                    root.show-broken-modal = false;
+                    root.menu-mode = "";
+                    root.menu-show-move-cats = false;
+                    root.right-page = 0;
+                    top-search.focus-input();
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    if root.show-broken-modal {
+                        root.show-broken-modal = false;
+                        return accept;
+                    }
+                    if root.show-rename-modal {
+                        root.show-rename-modal = false;
+                        return accept;
+                    }
+                    if root.show-settings-modal {
+                        root.show-settings-modal = false;
+                        return accept;
+                    }
+                    if root.show-icon-picker {
+                        root.show-icon-picker = false;
+                        return accept;
+                    }
+                    if root.menu-mode != "" {
+                        if root.menu-mode == "drop-archive" {
+                            root.cancel-dropped-archive();
+                        }
+                        root.menu-mode = "";
+                        root.menu-show-move-cats = false;
+                        return accept;
+                    }
+                    if root.show-delete-toast {
+                        root.show-delete-toast = false;
+                        return accept;
+                    }
+                    if root.confirm-delete-cat-id != -1 {
+                        root.confirm-delete-cat-id = -1;
+                        return accept;
+                    }
+                    if root.show-create-popover {
+                        root.show-create-popover = false;
+                        return accept;
+                    }
+                    if root.right-page == 1 {
+                        root.right-page = 0;
+                        return accept;
+                    }
+                    if root.search-keyword != "" {
+                        root.search-keyword = "";
+                        root.search-changed("");
+                        return accept;
+                    }
+                    if root.drawer-filter != "" {
+                        root.drawer-filter = "";
+                        root.drawer-filter-changed("");
+                        return accept;
+                    }
+                    root.escape-window();
+                    return accept;
+                }
+                reject
+            }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0;
+
+            // === A. 顶部一体化标题栏 ===
+            Rectangle {
+                height: 52px;
+                background: root.panel-title-bg;
+
+                // 顶部极细高光微线
+                Rectangle {
+                    x: 8px;
+                    y: 0px;
+                    width: parent.width - 16px;
+                    height: 1px;
+                    background: #ffffff12;
+                }
+
+                // 标题栏空白区拖拽移动窗口
+                title-drag := TouchArea {
+                    pointer-event(ev) => {
+                        if ev.button == PointerEventButton.left {
+                            if ev.kind == PointerEventKind.down {
+                                root.window-drag-start(self.mouse-x, self.mouse-y);
+                            } else if ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                                root.window-drag-end();
+                            }
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            root.window-drag-move(self.mouse-x, self.mouse-y);
+                        }
+                    }
+                }
+
+                // 底部分隔线
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: root.border-subtle;
+                }
+
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    // Brand
+                    HorizontalLayout {
+                        horizontal-stretch: 0;
+                        spacing: 6px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            background: root.accent-soft;
+                            border-width: 1px;
+                            border-color: root.accent-border;
+                            VectorIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                path-data: "M13 2 3 14h9l-1 8 10-12h-9l1-8z";
+                                icon-color: root.accent-color;
+                                icon-size: 16px;
+                            }
+                        }
+                        Text {
+                            text: "Desktop Hub";
+                            color: #f8fafc;
+                            font-size: 15px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "桌面极简收纳盒";
+                            color: #64748b;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Stats Badge
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        horizontal-stretch: 0;
+                        border-radius: 13px;
+                        background: root.panel-elevated-bg;
+                        border-width: 1px;
+                        border-color: root.border-subtle;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: root.inbox-total > 0 ? #f59e0b : #10b981;
+                            }
+                            Text {
+                                text: "待整理 " + root.inbox-total + "  ·  已收纳 " + root.archived-total;
+                                color: #cbd5e1;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if root.is-top-docked: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 24px;
+                        horizontal-stretch: 0;
+                        border-radius: 12px;
+                        background: root.accent-soft;
+                        border-width: 1px;
+                        border-color: root.accent-border;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            Text {
+                                text: "吸顶置顶中";
+                                color: root.accent-color;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; min-width: 6px; }
+
+                    // Search Bar
+                    top-search := DarkInput {
+                        y: (parent.height - self.height) / 2;
+                        width: 240px;
+                        horizontal-stretch: 0;
+                        text <=> root.search-keyword;
+                        placeholder: "搜索应用 / 文档 (Enter 启动)...";
+                        focus-border: root.accent-color;
+                        show-clear: true;
+                        show-search-icon: true;
+                        edited(t) => { root.search-changed(t); }
+                        accepted(_) => { root.search-enter(); }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        h-pad: 9px;
+                        font-sz: 12px;
+                        text: root.show-drawer ? "桌面整理" : "展开整理";
+                        icon-path: "M3 6h18 M7 12h10 M10 18h4";
+                        clicked => { root.toggle-drawer(); }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        h-pad: 9px;
+                        font-sz: 12px;
+                        text: "收纳库";
+                        icon-path: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z";
+                        clicked => { root.open-storage(); }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        h-pad: 9px;
+                        font-sz: 12px;
+                        text: "外观";
+                        icon-path: "M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h1a5 5 0 0 0 0-10z";
+                        clicked => { root.open-settings(); }
+                    }
+
+                    // Window Minimize & Close (hide to tray)
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 28px;
+                        height: 28px;
+                        horizontal-stretch: 0;
+                        border-radius: 7px;
+                        background: min-ta.has-hover ? root.panel-elevated-bg : transparent;
+                        animate background { duration: 140ms; easing: ease-out; }
+                        VectorIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            path-data: "M5 12h14";
+                            icon-color: min-ta.has-hover ? #f8fafc : #94a3b8;
+                            icon-size: 14px;
+                        }
+                        min-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.hide-to-tray(); }
+                        }
+                    }
+
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 28px;
+                        height: 28px;
+                        horizontal-stretch: 0;
+                        border-radius: 7px;
+                        background: cls-ta.has-hover ? #dc2626 : transparent;
+                        animate background { duration: 140ms; easing: ease-out; }
+                        VectorIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            path-data: "M18 6 6 18 M6 6l12 12";
+                            icon-color: cls-ta.has-hover ? #ffffff : #94a3b8;
+                            icon-size: 14px;
+                        }
+                        cls-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.hide-to-tray(); }
+                        }
+                    }
+                }
+            }
+
+            // === B. 分类 Tab 栏 ===
+            cat-bar-box := Rectangle {
+                height: 48px;
+                background: root.panel-cat-bg;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: root.border-subtle;
+                }
+
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+
+                    // 左滚按钮
+                    if cat-row.preferred-width > cat-bar-box.width - 250px: HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        width: 26px;
+                        h-pad: 0px;
+                        text: "‹";
+                        enabled: cat-scroll.content-x < 0px;
+                        clicked => {
+                            cat-scroll.content-x = Math.min(0px, cat-scroll.content-x + 180px);
+                        }
+                    }
+
+                    TouchArea {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        scroll-event(ev) => {
+                            let min-x = Math.min(0px, cat-scroll.width - cat-scroll.content-width);
+                            if min-x < 0px {
+                                let d = (ev.delta-x != 0px ? ev.delta-x : ev.delta-y) * 1.4;
+                                cat-scroll.content-x = Math.max(min-x, Math.min(0px, cat-scroll.content-x + d));
+                                return accept;
+                            }
+                            reject
+                        }
+
+                    cat-scroll := Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: 36px;
+                        content-width: cat-row.preferred-width;
+                        interactive: false;
+
+                        cat-row := HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+
+                            // 固定“全部”Tab
+                            Rectangle {
+                                height: 34px;
+                                y: 1px;
+                                width: all-lbl.preferred-width + 40px;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: root.selected-category-id == -1
+                                    ? root.accent-border
+                                    : (all-ta.has-hover ? root.border-default : transparent);
+                                background: root.selected-category-id == -1
+                                    ? root.accent-soft
+                                    : (all-ta.has-hover ? root.panel-card-hover-bg : transparent);
+
+                                animate background { duration: 150ms; easing: ease-out; }
+                                animate border-color { duration: 150ms; easing: ease-out; }
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+                                    VectorIcon {
+                                        y: (parent.height - self.height) / 2;
+                                        path-data: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
+                                        icon-color: root.accent-color;
+                                        icon-size: 14px;
+                                    }
+                                    all-lbl := Text {
+                                        text: "全部";
+                                        color: root.selected-category-id == -1 ? #ffffff : #cbd5e1;
+                                        font-size: 12.5px;
+                                        font-weight: root.selected-category-id == -1 ? 700 : 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                if root.selected-category-id == -1: Rectangle {
+                                    x: 10px;
+                                    y: parent.height - 3px;
+                                    width: parent.width - 20px;
+                                    height: 2.5px;
+                                    border-radius: 1.5px;
+                                    background: root.accent-color;
+                                }
+
+                                all-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.grid-scroll-y = 0px;
+                                        root.switch-category(-1);
+                                    }
+                                }
+                            }
+
+                            // 动态分类 Tab（固定布局槽 + 变宽实时平滑让位 + 跟手幽灵胶囊）
+                            for cat[idx] in root.categories: cat-slot := Rectangle {
+                                property <bool> is-active: root.selected-category-id == cat.id;
+                                property <length> probe-px: root.drag-cat-pointer-x;
+                                changed probe-px => {
+                                    if root.is-dragging-cat {
+                                        let sx = self.x;
+                                        let sw = self.width;
+                                        if idx == 0 && self.probe-px < sx {
+                                            root.drag-cat-to = 0;
+                                        } else if idx == root.categories.length - 1 && self.probe-px > sx + sw {
+                                            root.drag-cat-to = root.categories.length - 1;
+                                        } else if self.probe-px >= sx - 3px && self.probe-px <= sx + sw + 3px {
+                                            root.drag-cat-to = idx;
+                                        }
+                                    }
+                                }
+
+                                height: 34px;
+                                y: 1px;
+                                width: tab-lbl.preferred-width + cnt-lbl.preferred-width + 58px;
+                                background: transparent;
+
+                                // 拖拽空位指示槽（按真实方向与宽度精准对齐）
+                                if root.is-dragging-cat && root.drag-cat-to == idx: Rectangle {
+                                    x: root.drag-cat-from < idx ? (parent.width - root.drag-cat-width) : 0px;
+                                    y: 0px;
+                                    width: root.drag-cat-width;
+                                    height: parent.height;
+                                    border-radius: 8px;
+                                    border-width: 1.5px;
+                                    border-color: root.accent-border;
+                                    background: root.accent-soft;
+                                    opacity: 0.72;
+                                }
+
+                                cat-visual := Rectangle {
+                                    x: !root.is-dragging-cat || root.drag-cat-from == idx ? 0px
+                                        : (root.drag-cat-from < root.drag-cat-to
+                                            ? ((idx > root.drag-cat-from && idx <= root.drag-cat-to) ? -(root.drag-cat-width + 6px) : 0px)
+                                            : ((idx >= root.drag-cat-to && idx < root.drag-cat-from) ? (root.drag-cat-width + 6px) : 0px));
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: is-active ? root.accent-border : (tab-ta.has-hover ? root.border-default : transparent);
+                                    background: is-active
+                                        ? root.accent-soft
+                                        : (tab-ta.has-hover ? root.panel-card-hover-bg : transparent);
+                                    opacity: (root.is-dragging-cat && root.drag-cat-from == idx) ? 0.0 : 1.0;
+
+                                    animate x { duration: 150ms; easing: ease-out; }
+                                    animate background { duration: 140ms; easing: ease-out; }
+                                    animate border-color { duration: 140ms; easing: ease-out; }
+
+                                    HorizontalLayout {
+                                        padding-left: 11px;
+                                        padding-right: 9px;
+                                        spacing: 6px;
+                                        VectorIcon {
+                                            y: (parent.height - self.height) / 2;
+                                            path-data: cat.icon_path;
+                                            icon-color: is-active ? root.accent-color : (tab-ta.has-hover ? root.accent-color : #94a3b8);
+                                            icon-size: 14px;
+                                        }
+                                        tab-lbl := Text {
+                                            text: cat.name;
+                                            color: is-active ? #ffffff : #cbd5e1;
+                                            font-size: 12.5px;
+                                            font-weight: is-active ? 700 : 500;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            height: 17px;
+                                            width: cnt-lbl.preferred-width + 10px;
+                                            border-radius: 8.5px;
+                                            background: is-active ? #ffffff22 : root.panel-elevated-bg;
+                                            cnt-lbl := Text {
+                                                text: cat.active_count;
+                                                color: is-active ? #f8fafc : #94a3b8;
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if is-active: Rectangle {
+                                        x: 10px;
+                                        y: parent.height - 3px;
+                                        width: parent.width - 20px;
+                                        height: 2.5px;
+                                        border-radius: 1.5px;
+                                        background: root.accent-color;
+                                    }
+                                }
+
+                                tab-ta := TouchArea {
+                                    property <length> down-x: 0px;
+                                    mouse-cursor: root.is-dragging-cat ? grabbing : pointer;
+                                    pointer-event(ev) => {
+                                        if ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down {
+                                            root.is-dragging-cat = false;
+                                            root.drag-cat-auto-scroll-dir = 0;
+                                            root.drag-cat-from = -1;
+                                            root.drag-cat-to = -1;
+                                            root.menu-mode = "tab-ctx";
+                                            root.menu-target-id = cat.id;
+                                            root.menu-target-name = cat.name;
+                                            root.menu-x = Math.min(root.width - 190px, self.absolute-position.x + self.mouse-x);
+                                            root.menu-y = self.absolute-position.y + self.mouse-y;
+                                        } else if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                                            self.down-x = self.mouse-x;
+                                            root.drag-cat-from = idx;
+                                            root.drag-cat-to = idx;
+                                            root.is-dragging-cat = false;
+                                            root.drag-cat-auto-scroll-dir = 0;
+                                            root.drag-cat-width = cat-slot.width;
+                                            root.drag-cat-ghost-name = cat.name;
+                                            root.drag-cat-ghost-icon-path = cat.icon_path;
+                                            root.drag-cat-ghost-count = cat.active_count;
+                                            root.drag-cat-ghost-active = is-active;
+                                            root.drag-cat-ghost-y = cat-slot.absolute-position.y - root.absolute-position.y;
+                                        } else if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up {
+                                            if root.is-dragging-cat {
+                                                if root.drag-cat-from >= 0 && root.drag-cat-to >= 0 && root.drag-cat-from != root.drag-cat-to {
+                                                    root.reorder-category(root.drag-cat-from, root.drag-cat-to);
+                                                }
+                                            } else {
+                                                root.grid-scroll-y = 0px;
+                                                root.switch-category(cat.id);
+                                            }
+                                            root.is-dragging-cat = false;
+                                            root.drag-cat-auto-scroll-dir = 0;
+                                            root.drag-cat-from = -1;
+                                            root.drag-cat-to = -1;
+                                        } else if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.cancel {
+                                            root.is-dragging-cat = false;
+                                            root.drag-cat-auto-scroll-dir = 0;
+                                            root.drag-cat-from = -1;
+                                            root.drag-cat-to = -1;
+                                        }
+                                    }
+                                    moved => {
+                                        if self.pressed && root.drag-cat-from == idx {
+                                            if !root.is-dragging-cat && Math.abs(self.mouse-x - self.down-x) > 6px {
+                                                root.is-dragging-cat = true;
+                                            }
+                                            if root.is-dragging-cat {
+                                                let min-gx = cat-scroll.absolute-position.x - root.absolute-position.x;
+                                                let max-gx = min-gx + cat-scroll.width - root.drag-cat-width;
+                                                let raw-gx = self.absolute-position.x - root.absolute-position.x + self.mouse-x - self.down-x;
+                                                root.drag-cat-ghost-x = Math.max(min-gx - 12px, Math.min(max-gx + 12px, raw-gx));
+                                                root.drag-cat-view-px = self.absolute-position.x - cat-scroll.absolute-position.x + self.mouse-x;
+                                                root.drag-cat-pointer-x = root.drag-cat-view-px - cat-scroll.content-x;
+
+                                                if root.drag-cat-view-px < 36px && cat-scroll.content-x < 0px {
+                                                    root.drag-cat-auto-scroll-dir = -1;
+                                                    root.ensure-anim-timer();
+                                                } else if root.drag-cat-view-px > cat-scroll.width - 36px && cat-scroll.content-x > cat-scroll.width - cat-scroll.content-width {
+                                                    root.drag-cat-auto-scroll-dir = 1;
+                                                    root.ensure-anim-timer();
+                                                } else {
+                                                    root.drag-cat-auto-scroll-dir = 0;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+
+                    // 右滚按钮
+                    if cat-row.preferred-width > cat-bar-box.width - 250px: HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        width: 26px;
+                        h-pad: 0px;
+                        text: "›";
+                        enabled: cat-scroll.content-x > cat-scroll.width - cat-scroll.content-width;
+                        clicked => {
+                            cat-scroll.content-x = Math.max(cat-scroll.width - cat-scroll.content-width, cat-scroll.content-x - 180px);
+                        }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "新建分类";
+                        icon-path: "M12 5v14 M5 12h14";
+                        clicked => {
+                            root.show-create-popover = !root.show-create-popover;
+                            if root.show-create-popover {
+                                root.new-cat-name = "";
+                            }
+                        }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "管理分类";
+                        icon-path: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z";
+                        clicked => {
+                            root.right-page = root.right-page == 1 ? 0 : 1;
+                        }
+                    }
+                }
+            }
+
+            // === B2. 内联新建分类卡片浮层 ===
+            if root.show-create-popover: Rectangle {
+                height: 48px;
+                background: root.panel-popover-bg;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: root.border-subtle;
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "新建分类:";
+                        color: root.accent-color;
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "挑选图标";
+                        icon-path: root.new-cat-icon-path;
+                        clicked => {
+                            root.icon-picker-cat-id = -1;
+                            root.show-icon-picker = true;
+                        }
+                    }
+
+                    DarkInput {
+                        y: (parent.height - self.height) / 2;
+                        horizontal-stretch: 1;
+                        text <=> root.new-cat-name;
+                        placeholder: "请输入新分类名称 (按 Enter 立即创建)...";
+                        focus-border: root.accent-color;
+                        accepted(t) => { root.submit-create-category(t); }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "确认创建";
+                        icon-path: "M20 6 9 17l-5-5";
+                        bg: root.primary-color;
+                        bg-hover: root.pressed-color;
+                        border-col: root.accent-color;
+                        border-hover: root.accent-color;
+                        text-col: #ffffff;
+                        clicked => { root.submit-create-category(root.new-cat-name); }
+                    }
+
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "取消";
+                        icon-path: "M18 6 6 18 M6 6l12 12";
+                        clicked => { root.show-create-popover = false; }
+                    }
+                }
+            }
+
+            // === C. 主体工作区 (左侧待收纳抽屉 + 右侧工作区) ===
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0;
+
+                // 左侧待收纳抽屉
+                if root.show-drawer: Rectangle {
+                    width: 340px;
+                    background: root.panel-drawer-bg;
+
+                    // 右侧分割线
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        height: parent.height;
+                        background: root.border-subtle;
+                    }
+
+                    VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        // 第 1 行：标题 + 数量徽章 + 扫描 + 收起
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 7px;
+
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 26px;
+                                height: 26px;
+                                border-radius: 7px;
+                                background: root.accent-soft;
+                                border-width: 1px;
+                                border-color: root.accent-border;
+                                horizontal-stretch: 0;
+                                VectorIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    path-data: "M22 12h-6l-2 3h-4l-2-3H2 M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z";
+                                    icon-color: root.accent-color;
+                                    icon-size: 14px;
+                                }
+                            }
+
+                            Text {
+                                text: "桌面待收纳";
+                                color: #f8fafc;
+                                font-size: 13.5px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-stretch: 0;
+                            }
+
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 20px;
+                                width: inbox-cnt-lbl.preferred-width + 14px;
+                                border-radius: 10px;
+                                horizontal-stretch: 0;
+                                background: root.inbox-total > 0 ? root.accent-soft : root.panel-elevated-bg;
+                                border-width: 1px;
+                                border-color: root.inbox-total > 0 ? root.accent-border : root.border-subtle;
+                                inbox-cnt-lbl := Text {
+                                    text: root.inbox-total;
+                                    color: root.inbox-total > 0 ? root.accent-color : #94a3b8;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            HubBtn {
+                                y: (parent.height - self.height) / 2;
+                                text: "扫描";
+                                h-pad: 9px;
+                                font-sz: 12px;
+                                icon-path: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5";
+                                clicked => { root.scan-desktop(); }
+                            }
+
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 7px;
+                                horizontal-stretch: 0;
+                                border-width: 1px;
+                                border-color: collapse-ta.has-hover ? root.border-default : transparent;
+                                background: collapse-ta.has-hover ? root.panel-elevated-bg : transparent;
+                                animate background { duration: 140ms; easing: ease-out; }
+                                animate border-color { duration: 140ms; easing: ease-out; }
+
+                                VectorIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    path-data: "M15 18l-6-6 6-6";
+                                    icon-color: collapse-ta.has-hover ? #f8fafc : #94a3b8;
+                                    icon-size: 15px;
+                                }
+                                collapse-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-drawer(); }
+                                }
+                            }
+                        }
+
+                        // 第 2 行：全宽搜索过滤框
+                        DarkInput {
+                            text <=> root.drawer-filter;
+                            placeholder: "过滤待收纳项目...";
+                            focus-border: root.accent-color;
+                            show-clear: true;
+                            show-search-icon: true;
+                            edited(t) => { root.drawer-filter-changed(t); }
+                        }
+
+                        // 第 3 行：轻量选择与批量操作条
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 26px;
+                                width: sel-all-row.preferred-width + 12px;
+                                border-radius: 6px;
+                                horizontal-stretch: 0;
+                                opacity: root.inbox-items.length > 0 ? 1.0 : 0.45;
+                                background: (root.inbox-items.length > 0 && sel-all-ta.has-hover) ? root.panel-elevated-bg : transparent;
+                                animate background { duration: 140ms; easing: ease-out; }
+
+                                sel-all-row := HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 7px;
+
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 15px;
+                                        height: 15px;
+                                        border-radius: 4px;
+                                        border-width: 1.5px;
+                                        border-color: root.all-inbox-checked ? root.accent-color : (sel-all-ta.has-hover ? #64748b : #475569);
+                                        background: root.all-inbox-checked ? root.primary-color : #090e1a;
+                                        animate background { duration: 140ms; easing: ease-out; }
+                                        animate border-color { duration: 140ms; easing: ease-out; }
+
+                                        if root.all-inbox-checked: Path {
+                                            width: 11px;
+                                            height: 11px;
+                                            x: 2px;
+                                            y: 2px;
+                                            viewbox-x: 0;
+                                            viewbox-y: 0;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M20 6 9 17l-5-5";
+                                            stroke: #ffffff;
+                                            stroke-width: 3px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            fill: transparent;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.checked-count > 0
+                                            ? ("已选 " + root.checked-count + " / " + root.inbox-total)
+                                            : "全选";
+                                        color: root.checked-count > 0 ? #f8fafc : #cbd5e1;
+                                        font-size: 12px;
+                                        font-weight: root.checked-count > 0 ? 600 : 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                sel-all-ta := TouchArea {
+                                    enabled: root.inbox-items.length > 0;
+                                    mouse-cursor: root.inbox-items.length > 0 ? pointer : default;
+                                    clicked => { root.toggle-select-all(); }
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            HubBtn {
+                                y: (parent.height - self.height) / 2;
+                                h-pad: 10px;
+                                font-sz: 12px;
+                                enabled: root.checked-count > 0;
+                                text: root.checked-count > 0 ? ("批量归类 (" + root.checked-count + ")") : "批量归类";
+                                icon-path: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z";
+                                bg: root.checked-count > 0 ? root.primary-color : root.panel-elevated-bg;
+                                bg-hover: root.checked-count > 0 ? root.pressed-color : root.panel-card-hover-bg;
+                                border-col: root.checked-count > 0 ? root.accent-color : root.border-subtle;
+                                border-hover: root.accent-color;
+                                text-col: root.checked-count > 0 ? #ffffff : #94a3b8;
+                                clicked => {
+                                    root.menu-mode = "batch-archive";
+                                    root.menu-x = 124px;
+                                    root.menu-y = 205px;
+                                }
+                            }
+                        }
+
+                        // 分隔线
+                        Rectangle {
+                            height: 1px;
+                            background: root.border-subtle;
+                        }
+
+                        // 列表与空态互斥区
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+
+                            // 空态居中共生卡片
+                            if root.inbox-items.length == 0: Rectangle {
+                                width: parent.width - 16px;
+                                height: empty-inbox-col.preferred-height;
+                                x: (parent.width - self.width) / 2;
+                                y: Math.max(12px, (parent.height - self.height) / 2 - 14px);
+                                border-radius: 14px;
+                                border-width: 1px;
+                                border-color: root.border-subtle;
+                                background: #ffffff05;
+
+                                empty-inbox-col := VerticalLayout {
+                                    padding: 22px;
+                                    spacing: 12px;
+                                    alignment: center;
+
+                                    Rectangle {
+                                        x: (parent.width - self.width) / 2;
+                                        width: 56px;
+                                        height: 56px;
+                                        border-radius: 28px;
+                                        background: root.accent-soft;
+                                        border-width: 1px;
+                                        border-color: root.accent-border;
+                                        Rectangle {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 40px;
+                                            height: 40px;
+                                            border-radius: 20px;
+                                            background: root.accent-soft;
+                                            VectorIcon {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                path-data: root.inbox-total == 0
+                                                    ? "M20 6 9 17l-5-5"
+                                                    : "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35";
+                                                icon-color: root.accent-color;
+                                                icon-size: 20px;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.inbox-total == 0 ? "桌面已整洁" : "无匹配过滤结果";
+                                        color: #f1f5f9;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.inbox-total == 0
+                                            ? "新文件放到桌面后，点击扫描即可快速归类"
+                                            : "试试调整或清空上方过滤关键词";
+                                        color: #94a3b8;
+                                        font-size: 11.5px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        padding-top: 2px;
+                                        if root.inbox-total == 0: HubBtn {
+                                            text: "重新扫描桌面";
+                                            h-pad: 12px;
+                                            font-sz: 12px;
+                                            icon-path: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5";
+                                            bg: root.panel-elevated-bg;
+                                            border-col: root.border-default;
+                                            clicked => { root.scan-desktop(); }
+                                        }
+                                        if root.inbox-total > 0: HubBtn {
+                                            text: "清空过滤条件";
+                                            h-pad: 12px;
+                                            font-sz: 12px;
+                                            icon-path: "M18 6 6 18 M6 6l12 12";
+                                            bg: root.panel-elevated-bg;
+                                            border-col: root.border-default;
+                                            clicked => {
+                                                root.drawer-filter = "";
+                                                root.drawer-filter-changed("");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 待收纳列表
+                            if root.inbox-items.length > 0: Rectangle {
+                                width: parent.width;
+                                height: parent.height;
+                                background: transparent;
+
+                            inbox-scroll := Flickable {
+                                width: parent.width;
+                                height: parent.height;
+                                content-width: self.width;
+                                content-height: inbox-list-col.preferred-height;
+
+                                inbox-list-col := VerticalLayout {
+                                    width: parent.width;
+                                    spacing: 7px;
+                                    alignment: start;
+
+                                    for item[idx] in root.inbox-items: Rectangle {
+                                        height: 60px;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: item.checked
+                                            ? root.accent-border
+                                            : (row-ta.has-hover ? root.border-default : root.border-subtle);
+                                        background: item.checked
+                                            ? root.accent-soft
+                                            : (row-ta.has-hover ? root.panel-card-hover-bg : root.panel-card-bg);
+                                        clip: true;
+
+                                        animate background { duration: 150ms; easing: ease-out; }
+                                        animate border-color { duration: 150ms; easing: ease-out; }
+
+                                        if item.checked: Rectangle {
+                                            x: 0px;
+                                            y: 10px;
+                                            width: 3px;
+                                            height: parent.height - 20px;
+                                            border-radius: 1.5px;
+                                            background: root.accent-color;
+                                        }
+
+                                        row-ta := TouchArea {
+                                            clicked => { root.toggle-inbox-check(idx); }
+                                        }
+
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 7px;
+
+                                            DarkCheckBox {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 16px;
+                                                checked: item.checked;
+                                                accent-color: root.accent-color;
+                                                primary-color: root.primary-color;
+                                                toggled(_) => { root.toggle-inbox-check(idx); }
+                                            }
+
+                                            Rectangle {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 36px;
+                                                height: 36px;
+                                                border-radius: 8px;
+                                                background: #ffffff08;
+                                                Image {
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    width: 26px;
+                                                    height: 26px;
+                                                    source: item.icon;
+                                                    image-fit: contain;
+                                                }
+                                            }
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: item.name;
+                                                    color: #f8fafc;
+                                                    font-size: 12.5px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: item.desc;
+                                                    color: #94a3b8;
+                                                    font-size: 11px;
+                                                    overflow: elide;
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 5px;
+                                                horizontal-stretch: 0;
+
+                                                HubBtn {
+                                                    y: (parent.height - self.height) / 2;
+                                                    width: 58px;
+                                                    h-pad: 6px;
+                                                    font-sz: 11.5px;
+                                                    text: "归类";
+                                                    icon-path: "M6 9l6 6 6-6";
+                                                    bg: (row-ta.has-hover || item.checked) ? root.primary-color : root.panel-elevated-bg;
+                                                    bg-hover: root.pressed-color;
+                                                    border-col: (row-ta.has-hover || item.checked) ? root.accent-border : root.border-default;
+                                                    border-hover: root.accent-color;
+                                                    text-col: (row-ta.has-hover || item.checked) ? #ffffff : root.accent-color;
+                                                    clicked => {
+                                                        root.menu-mode = "single-archive";
+                                                        root.menu-target-id = idx;
+                                                        root.menu-x = 210px;
+                                                        root.menu-y = Math.min(root.height - 260px, Math.max(160px, self.absolute-position.y + 32px));
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    y: (parent.height - self.height) / 2;
+                                                    width: 28px;
+                                                    height: 30px;
+                                                    border-radius: 7px;
+                                                    horizontal-stretch: 0;
+                                                    border-width: 1px;
+                                                    border-color: del-ta.has-hover ? #dc2626 : root.border-subtle;
+                                                    background: del-ta.pressed ? #991b1b : (del-ta.has-hover ? #7f1d1d : root.panel-elevated-bg);
+                                                    animate background { duration: 150ms; easing: ease-out; }
+                                                    animate border-color { duration: 150ms; easing: ease-out; }
+
+                                                    VectorIcon {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        path-data: "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6";
+                                                        icon-color: del-ta.has-hover ? #ffffff : #fca5a5;
+                                                        icon-size: 14px;
+                                                    }
+
+                                                    del-ta := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => {
+                                                            root.menu-mode = "";
+                                                            root.request-trash-inbox(idx);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HubScrollBar {
+                                x: parent.width - self.width - 2px;
+                                y: 2px;
+                                height: parent.height - 4px;
+                                viewport-size: inbox-scroll.height;
+                                content-size: inbox-scroll.content-height;
+                                scroll-pos <=> inbox-scroll.content-y;
+                                thumb-hover-color: root.accent-color;
+                            }
+                            }
+                        }
+                    }
+                }
+
+                // 右侧工作区（Page 0 卡片台 / Page 1 分类管理）
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    // === Page 0: 卡片工作台 ===
+                    if root.right-page == 0: VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+
+                        grid-scroll := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-y <=> root.grid-scroll-y;
+                            content-height: root.grid-content-h;
+                            init => {
+                                root.grid-view-w = self.width;
+                                root.grid-view-h = self.height;
+                            }
+                            changed width => { root.grid-view-w = self.width; }
+                            changed height => { root.grid-view-h = self.height; }
+
+                            if root.cards.length == 0: Rectangle {
+                                width: parent.width;
+                                height: parent.height;
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 12px;
+                                    Rectangle {
+                                        x: (parent.width - self.width) / 2;
+                                        width: 60px;
+                                        height: 60px;
+                                        border-radius: 16px;
+                                        background: root.accent-soft;
+                                        border-width: 1px;
+                                        border-color: root.accent-border;
+                                        VectorIcon {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            path-data: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z";
+                                            icon-color: root.accent-color;
+                                            icon-size: 26px;
+                                        }
+                                    }
+                                    Text {
+                                        text: root.search-keyword != "" ? "未找到匹配的收纳项目" : "当前分类还没有任何收纳卡片";
+                                        color: #e2e8f0;
+                                        font-size: 14.5px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.search-keyword != ""
+                                            ? "试试清空顶部搜索词或切换其他分类"
+                                            : "在左侧“待收纳抽屉”勾选桌面图标，一键归类到此分类";
+                                        color: #64748b;
+                                        font-size: 12.5px;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // 拖拽目标占位槽（位于底层，随目标格柔和滑动）
+                            if root.is-dragging-card && root.drag-card-to >= 0 && root.drag-card-to < root.cards.length: Rectangle {
+                                property <int> slot-col: Math.mod(root.drag-card-to, root.grid-cols);
+                                property <int> slot-row: Math.floor(root.drag-card-to / root.grid-cols);
+
+                                x: root.grid-start-x + self.slot-col * root.cell-w + (root.cell-w - 116px) / 2;
+                                y: root.grid-pad + self.slot-row * root.cell-h;
+                                width: 116px;
+                                height: 106px;
+                                border-radius: 12px;
+                                border-width: 2px;
+                                border-color: root.accent-color;
+                                background: root.accent-soft;
+
+                                animate x { duration: 140ms; easing: ease-out; }
+                                animate y { duration: 140ms; easing: ease-out; }
+
+                                Rectangle {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 24px;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: root.accent-color;
+                                    opacity: 0.75;
+                                }
+                            }
+
+                            for card[idx] in root.cards: Rectangle {
+                                property <bool> is-drag-src: root.is-dragging-card && root.drag-card-from == idx;
+                                property <int> visual-idx: (!root.is-dragging-card || self.is-drag-src)
+                                    ? idx
+                                    : (root.drag-card-from < root.drag-card-to
+                                        ? ((idx > root.drag-card-from && idx <= root.drag-card-to) ? idx - 1 : idx)
+                                        : ((idx >= root.drag-card-to && idx < root.drag-card-from) ? idx + 1 : idx));
+                                property <int> card-col: Math.mod(self.visual-idx, root.grid-cols);
+                                property <int> card-row: Math.floor(self.visual-idx / root.grid-cols);
+
+                                x: root.grid-start-x + self.card-col * root.cell-w + (root.cell-w - 116px) / 2;
+                                y: root.grid-pad + self.card-row * root.cell-h;
+                                width: 116px;
+                                height: 106px;
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: (!self.is-drag-src && card-ta.has-hover) ? root.accent-border : root.border-subtle;
+                                background: (!self.is-drag-src && card-ta.has-hover) ? root.panel-card-hover-bg : root.panel-card-bg;
+                                opacity: self.is-drag-src ? 0.0 : 1.0;
+                                drop-shadow-blur: (!self.is-drag-src && card-ta.has-hover) ? 14px : 0px;
+                                drop-shadow-offset-y: (!self.is-drag-src && card-ta.has-hover) ? 4px : 0px;
+                                drop-shadow-color: #00000048;
+
+                                animate x { duration: 160ms; easing: ease-out; }
+                                animate y { duration: 160ms; easing: ease-out; }
+                                animate background { duration: 150ms; easing: ease-out; }
+                                animate border-color { duration: 150ms; easing: ease-out; }
+                                animate opacity { duration: 120ms; easing: ease-out; }
+
+                                VerticalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    padding-top: 9px;
+                                    padding-bottom: 6px;
+                                    spacing: 6px;
+                                    alignment: start;
+
+                                    Rectangle {
+                                        x: (parent.width - self.width) / 2;
+                                        width: 54px;
+                                        height: 54px;
+                                        border-radius: 12px;
+                                        background: card-ta.has-hover ? #ffffff12 : #ffffff07;
+                                        animate background { duration: 150ms; easing: ease-out; }
+
+                                        Image {
+                                            x: (parent.width - self.width) / 2;
+                                            y: card-ta.has-hover ? 3px : 5px;
+                                            width: 44px;
+                                            height: 44px;
+                                            source: card.icon;
+                                            image-fit: contain;
+                                            animate y { duration: 150ms; easing: ease-out; }
+                                        }
+                                    }
+
+                                    Text {
+                                        height: 31px;
+                                        text: card.name;
+                                        color: card-ta.has-hover ? #ffffff : #e2e8f0;
+                                        font-size: 11.5px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: top;
+                                        wrap: word-wrap;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                card-ta := TouchArea {
+                                    property <length> down-x: 0px;
+                                    property <length> down-y: 0px;
+                                    property <bool> drag-hint-shown: false;
+                                    mouse-cursor: root.is-dragging-card ? grabbing : (root.allow-card-drag ? grab : pointer);
+                                    changed has-hover => {
+                                        if self.has-hover && !root.is-dragging-card && root.menu-mode == "" && !root.show-settings-modal && !root.show-icon-picker && !root.show-rename-modal && !root.show-broken-modal {
+                                            root.hovered-card-id = card.id;
+                                            root.hovered-card-name = card.name;
+                                            root.hovered-card-meta = card.category_name + "  ·  " + (card.item_type == "folder" ? "文件夹" : (card.item_type == "shortcut" ? "快捷方式" : "文件"));
+                                            root.hovered-card-x = self.absolute-position.x + self.width / 2;
+                                            root.hovered-card-y = self.absolute-position.y + self.height + 6px;
+                                            root.show-card-tooltip = true;
+                                        } else if root.hovered-card-id == card.id {
+                                            root.show-card-tooltip = false;
+                                        }
+                                    }
+                                    double-clicked => {
+                                        root.show-card-tooltip = false;
+                                        root.launch-item(card.id);
+                                    }
+                                    pointer-event(ev) => {
+                                        if ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down {
+                                            root.show-card-tooltip = false;
+                                            root.menu-mode = "card-ctx";
+                                            root.menu-show-move-cats = false;
+                                            root.menu-target-id = card.id;
+                                            root.menu-target-category-id = card.category_id;
+                                            root.menu-target-name = card.name;
+                                            root.menu-target-item-type = card.item_type;
+                                            root.menu-x = Math.min(root.width - 216px, self.absolute-position.x + self.mouse-x);
+                                            root.menu-y = Math.min(root.height - 332px, self.absolute-position.y + self.mouse-y);
+                                        } else if ev.button == PointerEventButton.left {
+                                            if ev.kind == PointerEventKind.down {
+                                                self.down-x = self.mouse-x;
+                                                self.down-y = self.mouse-y;
+                                                self.drag-hint-shown = false;
+                                                if root.allow-card-drag {
+                                                    root.drag-card-from = idx;
+                                                    root.drag-card-to = idx;
+                                                    root.is-dragging-card = false;
+                                                    root.drag-auto-scroll-dir = 0;
+                                                    root.drag-ghost-icon = card.icon;
+                                                    root.drag-ghost-name = card.name;
+                                                }
+                                            } else if ev.kind == PointerEventKind.up {
+                                                if root.allow-card-drag && root.is-dragging-card && root.drag-card-from >= 0 && root.drag-card-to >= 0 && root.drag-card-from != root.drag-card-to {
+                                                    root.reorder-card(root.drag-card-from, root.drag-card-to);
+                                                }
+                                                root.is-dragging-card = false;
+                                                root.drag-card-from = -1;
+                                                root.drag-card-to = -1;
+                                                root.drag-auto-scroll-dir = 0;
+                                            } else if ev.kind == PointerEventKind.cancel {
+                                                root.is-dragging-card = false;
+                                                root.drag-card-from = -1;
+                                                root.drag-card-to = -1;
+                                                root.drag-auto-scroll-dir = 0;
+                                            }
+                                        }
+                                    }
+                                    moved => {
+                                        if self.pressed {
+                                            if root.allow-card-drag && root.drag-card-from == idx {
+                                                if !root.is-dragging-card && Math.abs(self.mouse-x - self.down-x) + Math.abs(self.mouse-y - self.down-y) > 6px {
+                                                    root.is-dragging-card = true;
+                                                    root.show-card-tooltip = false;
+                                                }
+                                                if root.is-dragging-card {
+                                                    root.drag-ghost-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x - self.down-x - 2px;
+                                                    root.drag-ghost-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y - self.down-y - 2px;
+                                                    root.drag-pointer-x = self.absolute-position.x - grid-scroll.absolute-position.x + self.mouse-x;
+                                                    root.drag-pointer-y = self.absolute-position.y - grid-scroll.absolute-position.y + self.mouse-y;
+                                                    root.update-drag-target();
+
+                                                    if root.drag-pointer-y < 48px && root.grid-scroll-y < 0px {
+                                                        root.drag-auto-scroll-dir = -1;
+                                                        root.ensure-anim-timer();
+                                                    } else if root.drag-pointer-y > root.grid-view-h - 48px && root.grid-scroll-y > root.grid-view-h - root.grid-content-h {
+                                                        root.drag-auto-scroll-dir = 1;
+                                                        root.ensure-anim-timer();
+                                                    } else {
+                                                        root.drag-auto-scroll-dir = 0;
+                                                    }
+                                                }
+                                            } else if !root.allow-card-drag && !self.drag-hint-shown && root.selected-category-id == -1 && root.search-keyword == "" {
+                                                if Math.abs(self.mouse-x - self.down-x) + Math.abs(self.mouse-y - self.down-y) > 14px {
+                                                    self.drag-hint-shown = true;
+                                                    root.notify-status-tip("当前为「全部」智能频次视图，切换到上方具体分类即可自由拖动排序");
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HubScrollBar {
+                            x: parent.width - self.width - 2px;
+                            y: 4px;
+                            height: parent.height - 8px;
+                            viewport-size: root.grid-view-h;
+                            content-size: root.grid-content-h;
+                            scroll-pos <=> root.grid-scroll-y;
+                            thumb-hover-color: root.accent-color;
+                        }
+                        }
+                    }
+
+                    // === Page 1: 分类管理中心 ===
+                    if root.right-page == 1: VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            height: 34px;
+                            spacing: 10px;
+                            Text {
+                                text: "分类管理中心";
+                                color: #f8fafc;
+                                font-size: 16px;
+                                font-weight: 800;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            HubBtn {
+                                text: root.broken-count > 0 ? "清理失效卡片 (" + root.broken-count + ")" : "巡检失效卡片";
+                                icon-path: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01";
+                                text-col: root.broken-count > 0 ? #fbbf24 : #cbd5e1;
+                                border-col: root.broken-count > 0 ? #f59e0b80 : #334155;
+                                clicked => { root.scan-broken-items(); }
+                            }
+                            HubBtn {
+                                text: "返回工作台";
+                                icon-path: "M19 12H5 M12 19l-7-7 7-7";
+                                clicked => {
+                                    root.confirm-delete-cat-id = -1;
+                                    root.right-page = 0;
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "提示：点击左侧图标按钮可自由更换图标；点击删除将在行内直接确认，安全转移项目，绝不丢数据。";
+                            color: #64748b;
+                            font-size: 12px;
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+
+                        cat-mgr-scroll := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: cat-mgr-col.preferred-height;
+
+                            cat-mgr-col := VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                for cat[idx] in root.categories: Rectangle {
+                                    property <string> draft-name: cat.name;
+                                    height: 52px;
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+                                    background: root.panel-card-bg;
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 10px;
+
+                                        // 更换图标按钮
+                                        HubBtn {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 38px;
+                                            h-pad: 0px;
+                                            icon-path: cat.icon_path;
+                                            text-col: root.accent-color;
+                                            clicked => {
+                                                root.icon-picker-cat-id = cat.id;
+                                                root.show-icon-picker = true;
+                                            }
+                                        }
+
+                                        // 名称编辑框
+                                        DarkInput {
+                                            y: (parent.height - self.height) / 2;
+                                            horizontal-stretch: 1;
+                                            text <=> draft-name;
+                                            focus-border: root.accent-color;
+                                            accepted(t) => { root.update-category-name(cat.id, t); }
+                                        }
+
+                                        HubBtn {
+                                            y: (parent.height - self.height) / 2;
+                                            text: "保存";
+                                            clicked => { root.update-category-name(cat.id, draft-name); }
+                                        }
+
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            height: 26px;
+                                            border-radius: 6px;
+                                            background: #172033;
+                                            HorizontalLayout {
+                                                padding-left: 9px;
+                                                padding-right: 9px;
+                                                Text {
+                                                    text: cat.active_count + " 项";
+                                                    color: #94a3b8;
+                                                    font-size: 12px;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        if root.confirm-delete-cat-id != cat.id: HorizontalLayout {
+                                            spacing: 6px;
+                                            HubBtn {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 30px;
+                                                h-pad: 0px;
+                                                text: "▲";
+                                                enabled: idx > 0;
+                                                clicked => {
+                                                    if idx > 0 {
+                                                        root.swap-category(cat.id, root.categories[idx - 1].id);
+                                                    }
+                                                }
+                                            }
+                                            HubBtn {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 30px;
+                                                h-pad: 0px;
+                                                text: "▼";
+                                                enabled: idx < root.categories.length - 1;
+                                                clicked => {
+                                                    if idx < root.categories.length - 1 {
+                                                        root.swap-category(cat.id, root.categories[idx + 1].id);
+                                                    }
+                                                }
+                                            }
+                                            HubBtn {
+                                                y: (parent.height - self.height) / 2;
+                                                text: "删除";
+                                                bg: #7f1d1d;
+                                                bg-hover: #991b1b;
+                                                border-col: #991b1b;
+                                                border-hover: #dc2626;
+                                                text-col: #ffffff;
+                                                clicked => { root.confirm-delete-cat-id = cat.id; }
+                                            }
+                                        }
+
+                                        if root.confirm-delete-cat-id == cat.id: HorizontalLayout {
+                                            spacing: 6px;
+                                            Text {
+                                                text: "确认删除?";
+                                                color: #f87171;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                            HubBtn {
+                                                y: (parent.height - self.height) / 2;
+                                                text: "确定删除";
+                                                bg: #dc2626;
+                                                bg-hover: #b91c1c;
+                                                border-col: #ef4444;
+                                                border-hover: #ef4444;
+                                                text-col: #ffffff;
+                                                clicked => {
+                                                    root.confirm-delete-cat-id = -1;
+                                                    root.delete-category(cat.id);
+                                                }
+                                            }
+                                            HubBtn {
+                                                y: (parent.height - self.height) / 2;
+                                                text: "取消";
+                                                clicked => { root.confirm-delete-cat-id = -1; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HubScrollBar {
+                            x: parent.width - self.width - 2px;
+                            y: 2px;
+                            height: parent.height - 4px;
+                            viewport-size: cat-mgr-scroll.height;
+                            content-size: cat-mgr-scroll.content-height;
+                            scroll-pos <=> cat-mgr-scroll.content-y;
+                            thumb-hover-color: root.accent-color;
+                        }
+                        }
+                    }
+                }
+            }
+
+            // === 全局醒目确认横幅 ===
+            if root.show-delete-toast: Rectangle {
+                height: 44px;
+                background: #450a0a;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    width: parent.width;
+                    background: #991b1b;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: root.delete-toast-text;
+                        color: #fecaca;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "确定移入回收站";
+                        bg: #dc2626;
+                        bg-hover: #b91c1c;
+                        border-col: #ef4444;
+                        border-hover: #ef4444;
+                        text-col: #ffffff;
+                        clicked => { root.confirm-trash-item(); }
+                    }
+                    HubBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "取消";
+                        clicked => { root.show-delete-toast = false; }
+                    }
+                }
+            }
+
+            // === D. 底部状态栏 ===
+            Rectangle {
+                height: 30px;
+                background: root.panel-bottom-bg;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    width: parent.width;
+                    background: root.border-subtle;
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: root.accent-color;
+                    }
+                    Text {
+                        text: root.status-tip;
+                        color: #94a3b8;
+                        font-size: 11.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if root.broken-count > 0: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 22px;
+                        width: brk-row.preferred-width + 16px;
+                        border-radius: 11px;
+                        background: brk-ta.has-hover ? #78350f : #451a03aa;
+                        border-width: 1px;
+                        border-color: #f59e0b80;
+                        brk-row := HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 5px;
+                            VectorIcon {
+                                y: (parent.height - self.height) / 2;
+                                path-data: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01";
+                                icon-color: #fbbf24;
+                                icon-size: 12px;
+                            }
+                            Text {
+                                text: "发现 " + root.broken-count + " 项失效卡片 · 点击清理";
+                                color: #fde68a;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        brk-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-broken-modal = true; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 1:1 跟手悬浮分类预览胶囊（顶层无事件阻挡，拖拽期间抬起横向跟随）
+        // ============================================================
+        if root.is-dragging-cat: Rectangle {
+            x: root.drag-cat-ghost-x;
+            y: root.drag-cat-ghost-y;
+            width: root.drag-cat-width;
+            height: 34px;
+            border-radius: 8px;
+            border-width: 1.5px;
+            border-color: root.accent-color;
+            background: root.drag-cat-ghost-active ? root.primary-color : root.panel-card-hover-bg;
+            opacity: 0.96;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000080;
+
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 9px;
+                spacing: 6px;
+                VectorIcon {
+                    y: (parent.height - self.height) / 2;
+                    path-data: root.drag-cat-ghost-icon-path;
+                    icon-color: root.drag-cat-ghost-active ? #ffffff : root.accent-color;
+                    icon-size: 14px;
+                }
+                Text {
+                    text: root.drag-cat-ghost-name;
+                    color: #ffffff;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 17px;
+                    width: ghost-cnt.preferred-width + 10px;
+                    border-radius: 8.5px;
+                    background: #ffffff24;
+                    ghost-cnt := Text {
+                        text: root.drag-cat-ghost-count;
+                        color: #f8fafc;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 1:1 跟手悬浮预览卡（顶层无事件阻挡，拖拽期间抬起跟随）
+        // ============================================================
+        if root.is-dragging-card: Rectangle {
+            x: root.drag-ghost-x;
+            y: root.drag-ghost-y;
+            width: 120px;
+            height: 110px;
+            border-radius: 13px;
+            border-width: 1.5px;
+            border-color: root.accent-color;
+            background: root.panel-card-hover-bg;
+            opacity: 0.94;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 10px;
+            drop-shadow-color: #00000080;
+
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 10px;
+                padding-bottom: 6px;
+                spacing: 6px;
+                alignment: start;
+
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 12px;
+                    background: root.accent-soft;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 46px;
+                        height: 46px;
+                        source: root.drag-ghost-icon;
+                        image-fit: contain;
+                    }
+                }
+
+                Text {
+                    height: 31px;
+                    text: root.drag-ghost-name;
+                    color: #ffffff;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: top;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // ============================================================
+        // 轻量悬停 Tooltip（仅在展示完整卡片名时呈现，防边界越界）
+        // ============================================================
+        if root.show-card-tooltip && !root.is-dragging-card && root.menu-mode == "" && !root.show-settings-modal && !root.show-icon-picker && !root.show-rename-modal && !root.show-broken-modal: tt-box := Rectangle {
+            width: Math.min(280px, Math.max(tt-name.preferred-width, tt-meta.preferred-width) + 24px);
+            height: tt-col.preferred-height + 12px;
+            x: Math.max(12px, Math.min(root.width - self.width - 12px, root.hovered-card-x - self.width / 2));
+            y: (root.hovered-card-y + self.height > root.height - 36px)
+                ? (root.hovered-card-y - 118px - self.height)
+                : root.hovered-card-y;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.border-default;
+            background: root.panel-popover-bg;
+            drop-shadow-blur: 14px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000075;
+
+            tt-col := VerticalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 2px;
+
+                tt-name := Text {
+                    text: root.hovered-card-name;
+                    color: #f8fafc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                tt-meta := Text {
+                    text: root.hovered-card-meta;
+                    color: root.accent-color;
+                    font-size: 10.5px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // ============================================================
+        // 遮罩浮层 1: 上下文菜单 / 归类选择菜单
+        // ============================================================
+        if root.menu-mode != "": Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000040;
+            TouchArea {
+                clicked => {
+                    if root.menu-mode == "drop-archive" {
+                        root.cancel-dropped-archive();
+                    }
+                    root.menu-mode = "";
+                    root.menu-show-move-cats = false;
+                }
+            }
+
+            Rectangle {
+                x: root.menu-x;
+                y: root.menu-y;
+                width: 210px;
+                height: ctx-col.preferred-height + 12px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: root.border-default;
+                background: root.panel-popover-bg;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000078;
+
+                // 吞掉菜单内部点击防止关闭
+                TouchArea {}
+
+                ctx-col := VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+
+                    if root.menu-mode == "single-archive" || root.menu-mode == "batch-archive" || root.menu-mode == "drop-archive": VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            height: 22px;
+                            text: root.menu-mode == "drop-archive"
+                                ? "  拖入归类到分类 (" + root.pending-drop-count + "项)"
+                                : (root.menu-mode == "batch-archive" ? "  批量归入分类 (" + root.checked-count + "项)" : "  选择目标分类");
+                            color: root.accent-color;
+                            font-size: 11.5px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        for cat in root.categories: Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: m-ta.has-hover ? root.primary-color : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                VectorIcon {
+                                    y: (parent.height - self.height) / 2;
+                                    path-data: cat.icon_path;
+                                    icon-color: m-ta.has-hover ? #ffffff : root.accent-color;
+                                    icon-size: 14px;
+                                }
+                                Text {
+                                    text: cat.name;
+                                    color: m-ta.has-hover ? #ffffff : #e2e8f0;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            m-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.menu-mode == "single-archive" {
+                                        root.archive-single(root.menu-target-id, cat.id);
+                                    } else if root.menu-mode == "batch-archive" {
+                                        root.archive-batch(cat.id);
+                                    } else if root.menu-mode == "drop-archive" {
+                                        root.archive-dropped-to-category(cat.id);
+                                    }
+                                    root.menu-mode = "";
+                                }
+                            }
+                        }
+                    }
+
+                    if root.menu-mode == "tab-ctx": VerticalLayout {
+                        spacing: 2px;
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: t1.has-hover ? root.primary-color : transparent;
+                            Text {
+                                x: 10px;
+                                text: "重命名 / 管理【" + root.menu-target-name + "】";
+                                color: #e2e8f0;
+                                font-size: 12.5px;
+                                vertical-alignment: center;
+                            }
+                            t1 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.right-page = 1;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: t2.has-hover ? #7f1d1d : transparent;
+                            Text {
+                                x: 10px;
+                                text: "删除【" + root.menu-target-name + "】";
+                                color: #fca5a5;
+                                font-size: 12.5px;
+                                vertical-alignment: center;
+                            }
+                            t2 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.confirm-delete-cat-id = root.menu-target-id;
+                                    root.menu-mode = "";
+                                    root.right-page = 1;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.menu-mode == "card-ctx": VerticalLayout {
+                        spacing: 2px;
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c1.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "立即打开 / 启动"; color: #f8fafc; font-size: 12.5px; vertical-alignment: center; }
+                            c1 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.launch-item(root.menu-target-id);
+                                }
+                            }
+                        }
+                        if root.menu-target-item-type != "folder": Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c-adm.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "以管理员身份运行"; color: #fde68a; font-size: 12.5px; vertical-alignment: center; }
+                            c-adm := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.launch-item-admin(root.menu-target-id);
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: #1e293b; }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c2.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "放回桌面 (原路恢复)"; color: #e2e8f0; font-size: 12.5px; vertical-alignment: center; }
+                            c2 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.restore-item(root.menu-target-id);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c3.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "在文件夹中定位"; color: #e2e8f0; font-size: 12.5px; vertical-alignment: center; }
+                            c3 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.open-item-location(root.menu-target-id);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c4.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "复制路径"; color: #e2e8f0; font-size: 12.5px; vertical-alignment: center; }
+                            c4 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.copy-item-path(root.menu-target-id);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c-ren.has-hover ? root.primary-color : transparent;
+                            Text { x: 10px; text: "重命名卡片"; color: #e2e8f0; font-size: 12.5px; vertical-alignment: center; }
+                            c-ren := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.rename-item-id = root.menu-target-id;
+                                    root.rename-item-name = root.menu-target-name;
+                                    root.show-rename-modal = true;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c5.has-hover ? #1e293b : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    text: "移动到其他分类";
+                                    color: root.accent-color;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                VectorIcon {
+                                    y: (parent.height - self.height) / 2;
+                                    path-data: root.menu-show-move-cats ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6";
+                                    icon-color: root.accent-color;
+                                    icon-size: 14px;
+                                }
+                            }
+                            c5 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.menu-show-move-cats = !root.menu-show-move-cats; }
+                            }
+                        }
+                        if root.menu-show-move-cats: VerticalLayout {
+                            padding-left: 8px;
+                            spacing: 2px;
+                            for cat in root.categories: Rectangle {
+                                visible: cat.id != root.menu-target-category-id;
+                                height: cat.id != root.menu-target-category-id ? 26px : 0px;
+                                border-radius: 5px;
+                                background: mc-ta.has-hover ? root.primary-color : #131b2e;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    spacing: 6px;
+                                    VectorIcon {
+                                        y: (parent.height - self.height) / 2;
+                                        path-data: cat.icon_path;
+                                        icon-color: root.accent-color;
+                                        icon-size: 13px;
+                                    }
+                                    Text { text: cat.name; color: #e2e8f0; font-size: 12px; vertical-alignment: center; }
+                                }
+                                mc-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.menu-mode = "";
+                                        root.change-item-category(root.menu-target-id, cat.id);
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: #1e293b; }
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 6px;
+                            background: c6.has-hover ? #7f1d1d : transparent;
+                            Text { x: 10px; text: "移入系统回收站"; color: #fca5a5; font-size: 12.5px; vertical-alignment: center; }
+                            c6 := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-mode = "";
+                                    root.request-trash-item(root.menu-target-id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 遮罩浮层 2: 36格图标库选择器
+        // ============================================================
+        if root.show-icon-picker: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000070;
+            TouchArea {
+                clicked => { root.show-icon-picker = false; }
+            }
+
+            Rectangle {
+                width: 320px;
+                height: 314px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: root.border-default;
+                background: root.panel-popover-bg;
+                drop-shadow-blur: 28px;
+                drop-shadow-offset-y: 10px;
+                drop-shadow-color: #00000080;
+                TouchArea {}
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        Text {
+                            text: "挑选分类矢量图标 (36 款)";
+                            color: root.accent-color;
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        HubBtn {
+                            text: "";
+                            icon-path: "M18 6 6 18 M6 6l12 12";
+                            width: 26px;
+                            h-pad: 0px;
+                            clicked => { root.show-icon-picker = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        for ic[idx] in root.preset-icons: Rectangle {
+                            x: Math.mod(idx, 6) * 48px;
+                            y: Math.floor(idx / 6) * 42px;
+                            width: 44px;
+                            height: 38px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: ic-ta.has-hover ? root.accent-color : #1e293b;
+                            background: ic-ta.has-hover ? root.primary-color : #131b2e;
+
+                            VectorIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                path-data: ic.svg_path;
+                                icon-color: ic-ta.has-hover ? #ffffff : root.accent-color;
+                                icon-size: 18px;
+                            }
+                            ic-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.show-icon-picker = false;
+                                    root.select-icon(root.icon-picker-cat-id, ic.key);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 遮罩浮层 3: 个性化与外观设置弹窗
+        // ============================================================
+        if root.show-settings-modal: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000080;
+            TouchArea {
+                clicked => { root.show-settings-modal = false; }
+            }
+
+            Rectangle {
+                width: 560px;
+                height: settings-col.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: root.border-default;
+                background: #0b0f19;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #00000088;
+                TouchArea {}
+
+                settings-col := VerticalLayout {
+                    spacing: 0;
+
+                    // 弹窗标题栏
+                    Rectangle {
+                        height: 46px;
+                        border-top-left-radius: 14px;
+                        border-top-right-radius: 14px;
+                        background: #0f1626;
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: root.border-subtle;
+                        }
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 10px;
+                            Text {
+                                text: "个性化与外观设置";
+                                color: root.accent-color;
+                                font-size: 14px;
+                                font-weight: 800;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 6px;
+                                background: sc-ta.has-hover ? #dc2626 : transparent;
+                                VectorIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    path-data: "M18 6 6 18 M6 6l12 12";
+                                    icon-color: sc-ta.has-hover ? #ffffff : #94a3b8;
+                                    icon-size: 14px;
+                                }
+                                sc-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.show-settings-modal = false; }
+                                }
+                            }
+                        }
+                    }
+
+                    // 弹窗内容（自适应高度可滚动，确保 680px 最小窗口高度下完整展示）
+                    Rectangle {
+                        height: Math.min(settings-inner.preferred-height, root.height - 176px);
+                        clip: true;
+
+                        settings-scroll := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: settings-inner.preferred-height;
+
+                            settings-inner := VerticalLayout {
+                                padding: 18px;
+                                padding-right: 22px;
+                                spacing: 12px;
+
+                        // 实时预览缩略画布
+                        Rectangle {
+                            height: 108px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: root.border-default;
+                            clip: true;
+                            background: root.cur-bg-mode == "preset"
+                                ? @linear-gradient(135deg, root.bg-grad-c0 0%, root.bg-grad-c1 50%, root.bg-grad-c2 100%)
+                                : root.panel-window-bg;
+
+                            if root.cur-bg-mode == "custom" && root.has-wallpaper: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.bg-wallpaper;
+                                image-fit: cover;
+                            }
+                            if root.cur-bg-mode == "custom" && root.has-wallpaper: Rectangle {
+                                width: parent.width;
+                                height: parent.height;
+                                background: #0b0f19;
+                                opacity: root.cur-bg-opacity;
+                            }
+
+                            // 模拟顶栏
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: parent.width;
+                                height: 26px;
+                                background: root.panel-title-bg;
+                                Text {
+                                    x: 12px;
+                                    text: "Desktop Hub 实时预览";
+                                    color: root.accent-color;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            // 模拟侧栏 + 3 张卡片
+                            Rectangle {
+                                x: 10px;
+                                y: 34px;
+                                width: 96px;
+                                height: 64px;
+                                border-radius: 6px;
+                                background: root.panel-drawer-bg;
+                                border-width: 1px;
+                                border-color: root.border-subtle;
+                            }
+                            for i in 3: Rectangle {
+                                x: 120px + i * 76px;
+                                y: 38px;
+                                width: 64px;
+                                height: 54px;
+                                border-radius: 8px;
+                                background: i == 0 ? root.accent-soft : root.panel-card-bg;
+                                border-width: 1px;
+                                border-color: i == 0 ? root.accent-border : root.border-subtle;
+                                Rectangle {
+                                    x: 20px;
+                                    y: 11px;
+                                    width: 24px;
+                                    height: 24px;
+                                    border-radius: 6px;
+                                    background: root.primary-color;
+                                }
+                            }
+                        }
+
+                        Text { text: "主题强调色"; color: root.accent-color; font-size: 13px; font-weight: 700; }
+
+                        Rectangle {
+                            height: 80px;
+                            for tp[idx] in root.theme-presets: Rectangle {
+                                x: Math.mod(idx, 3) * 176px;
+                                y: Math.floor(idx / 3) * 40px;
+                                width: 168px;
+                                height: 34px;
+                                border-radius: 6px;
+                                border-width: root.cur-theme-key == tp.key ? 2px : 1px;
+                                border-color: root.cur-theme-key == tp.key ? tp.accent : (tp-ta.has-hover ? tp.accent : #1e293b);
+                                background: root.cur-theme-key == tp.key ? #1e293b : #131b2e;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    spacing: 8px;
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 10px;
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: tp.accent;
+                                    }
+                                    Text {
+                                        text: tp.name;
+                                        color: tp.accent;
+                                        font-size: 12.5px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                tp-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-theme-preset(tp.key); }
+                                }
+                            }
+                        }
+
+                        DarkCheckBox {
+                            checked <=> root.cur-glass;
+                            label: "启用卡片与侧栏毛玻璃微透质感（半透明透显背景光影）";
+                            accent-color: root.accent-color;
+                            primary-color: root.primary-color;
+                            toggled(c) => { root.toggle-glass(c); }
+                        }
+
+                        Text { text: "系统与自启"; color: root.accent-color; font-size: 13px; font-weight: 700; }
+
+                        DarkCheckBox {
+                            checked <=> root.cur-autostart;
+                            label: "开机时自动启动 DesktopHub";
+                            accent-color: root.accent-color;
+                            primary-color: root.primary-color;
+                            toggled(c) => { root.toggle-autostart(c); }
+                        }
+                        Text {
+                            text: "开启后开机静默启动：若吸顶停靠则收拢于屏幕顶部边缘，否则后台驻留托盘。";
+                            color: #94a3b8;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                        }
+
+                        DarkCheckBox {
+                            checked <=> root.cur-hotkey-enabled;
+                            label: "启用全局快捷键一键呼出 / 收起工作台";
+                            accent-color: root.accent-color;
+                            primary-color: root.primary-color;
+                            toggled(c) => { root.toggle-hotkey(c); }
+                        }
+
+                        if root.cur-hotkey-enabled: HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "快捷键组合：";
+                                color: #94a3b8;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            for hk in [
+                                { k: "alt_q", label: "Alt + Q" },
+                                { k: "alt_space", label: "Alt + Space" },
+                                { k: "ctrl_alt_h", label: "Ctrl + Alt + H" },
+                            ]: HubBtn {
+                                text: hk.label;
+                                bg: root.cur-hotkey-preset == hk.k ? root.primary-color : #131b2e;
+                                border-col: root.cur-hotkey-preset == hk.k ? root.accent-color : #334155;
+                                text-col: root.cur-hotkey-preset == hk.k ? #ffffff : #cbd5e1;
+                                clicked => { root.select-hotkey-preset(hk.k); }
+                            }
+                        }
+
+                        DarkCheckBox {
+                            checked <=> root.cur-auto-clean;
+                            label: "扫描桌面时自动将已收纳过的重复快捷方式移入回收站";
+                            accent-color: root.accent-color;
+                            primary-color: root.primary-color;
+                            toggled(c) => { root.toggle-auto-clean(c); }
+                        }
+
+                        Text { text: "背景外观模式"; color: root.accent-color; font-size: 13px; font-weight: 700; }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for mode in [
+                                { k: "default", label: "默认黑曜石" },
+                                { k: "preset", label: "质感渐变色" },
+                                { k: "custom", label: "自定义壁纸图片" },
+                            ]: HubBtn {
+                                text: mode.label;
+                                bg: root.cur-bg-mode == mode.k ? root.primary-color : #131b2e;
+                                border-col: root.cur-bg-mode == mode.k ? root.accent-color : #334155;
+                                text-col: root.cur-bg-mode == mode.k ? #ffffff : #cbd5e1;
+                                clicked => { root.select-bg-mode(mode.k); }
+                            }
+                        }
+
+                        if root.cur-bg-mode == "preset": HorizontalLayout {
+                            spacing: 8px;
+                            for bp in root.bg-presets: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                border-radius: 6px;
+                                border-width: root.cur-bg-preset == bp.key ? 2px : 1px;
+                                border-color: root.cur-bg-preset == bp.key ? root.accent-color : #334155;
+                                background: @linear-gradient(135deg, bp.c0 0%, bp.c1 100%);
+                                Text {
+                                    text: bp.name;
+                                    color: #ffffff;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-bg-preset(bp.key); }
+                                }
+                            }
+                        }
+
+                        if root.cur-bg-mode == "custom": VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                HubBtn {
+                                    text: "浏览本地图片...";
+                                    clicked => { root.pick-wallpaper(); }
+                                }
+                                Text {
+                                    text: root.cur-bg-image-name;
+                                    color: #94a3b8;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+                            Text {
+                                text: "壁纸遮罩暗度: " + Math.round(root.cur-bg-opacity * 100) + "% (保护前景文字高对比清晰度)";
+                                color: #94a3b8;
+                                font-size: 12px;
+                            }
+                            // 滑块 (20% ~ 90%)
+                            Rectangle {
+                                height: 22px;
+                                background: transparent;
+                                Rectangle {
+                                    y: 8px;
+                                    height: 6px;
+                                    width: parent.width;
+                                    border-radius: 3px;
+                                    background: #1e293b;
+                                }
+                                Rectangle {
+                                    y: 8px;
+                                    height: 6px;
+                                    width: Math.max(0px, Math.min(parent.width, ((root.cur-bg-opacity - 0.2) / 0.7) * parent.width));
+                                    border-radius: 3px;
+                                    background: root.accent-color;
+                                }
+                                Rectangle {
+                                    x: Math.max(0px, Math.min(parent.width - 14px, ((root.cur-bg-opacity - 0.2) / 0.7) * (parent.width - 14px)));
+                                    y: 4px;
+                                    width: 14px;
+                                    height: 14px;
+                                    border-radius: 7px;
+                                    background: #ffffff;
+                                    border-width: 2px;
+                                    border-color: root.primary-color;
+                                }
+                                sl-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    pointer-event(ev) => {
+                                        if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                                            let r = Math.max(0.0, Math.min(1.0, self.mouse-x / self.width));
+                                            let val = 0.2 + r * 0.7;
+                                            root.cur-bg-opacity = val;
+                                            root.bg-overlay-opacity = val;
+                                        } else if ev.button == PointerEventButton.left && (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                            root.change-bg-opacity(root.cur-bg-opacity);
+                                        }
+                                    }
+                                    moved => {
+                                        if self.pressed {
+                                            let r = Math.max(0.0, Math.min(1.0, self.mouse-x / self.width));
+                                            let val = 0.2 + r * 0.7;
+                                            root.cur-bg-opacity = val;
+                                            root.bg-overlay-opacity = val;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                            }
+                        }
+                        HubScrollBar {
+                            x: parent.width - self.width - 4px;
+                            y: 6px;
+                            height: parent.height - 12px;
+                            viewport-size: settings-scroll.height;
+                            content-size: settings-scroll.content-height;
+                            scroll-pos <=> settings-scroll.content-y;
+                            thumb-hover-color: root.accent-color;
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: root.border-subtle; }
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        padding-top: 10px;
+                        padding-bottom: 12px;
+                        HubBtn {
+                            text: "恢复默认外观";
+                            icon-path: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5";
+                            clicked => { root.reset-appearance(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HubBtn {
+                            text: "完成";
+                            h-pad: 20px;
+                            bg: root.primary-color;
+                            bg-hover: root.pressed-color;
+                            border-col: root.accent-color;
+                            border-hover: root.accent-color;
+                            text-col: #ffffff;
+                            clicked => { root.show-settings-modal = false; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 遮罩浮层 4: 卡片重命名弹窗
+        // ============================================================
+        if root.show-rename-modal: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000080;
+            TouchArea {
+                clicked => { root.show-rename-modal = false; }
+            }
+
+            Rectangle {
+                width: 400px;
+                height: rename-col.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: root.border-default;
+                background: #0b0f19;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #00000088;
+                TouchArea {}
+
+                rename-col := VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        Text {
+                            text: "重命名卡片显示名称";
+                            color: root.accent-color;
+                            font-size: 14px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: rn-close.has-hover ? #dc2626 : transparent;
+                            VectorIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                path-data: "M18 6 6 18 M6 6l12 12";
+                                icon-color: rn-close.has-hover ? #ffffff : #94a3b8;
+                                icon-size: 13px;
+                            }
+                            rn-close := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.show-rename-modal = false; }
+                            }
+                        }
+                    }
+
+                    rename-inp := DarkInput {
+                        height: 36px;
+                        text <=> root.rename-item-name;
+                        placeholder: "输入新的卡片显示名称...";
+                        focus-border: root.accent-color;
+                        show-clear: true;
+                        init => { self.focus-input(); }
+                        accepted(t) => {
+                            root.rename-item(root.rename-item-id, t);
+                        }
+                    }
+
+                    Text {
+                        text: "提示：仅修改卡片显示名，不改变本地收纳文件与原有快捷方式目标。";
+                        color: #64748b;
+                        font-size: 11.5px;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        HubBtn {
+                            text: "取消";
+                            clicked => { root.show-rename-modal = false; }
+                        }
+                        HubBtn {
+                            text: "保存";
+                            h-pad: 18px;
+                            bg: root.primary-color;
+                            bg-hover: root.pressed-color;
+                            border-col: root.accent-color;
+                            border-hover: root.accent-color;
+                            text-col: #ffffff;
+                            clicked => {
+                                root.rename-item(root.rename-item-id, root.rename-item-name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // 遮罩浮层 5: 失效卡片检测与清理弹窗
+        // ============================================================
+        if root.show-broken-modal: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000080;
+            TouchArea {
+                clicked => { root.show-broken-modal = false; }
+            }
+
+            Rectangle {
+                width: 520px;
+                height: broken-col.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: root.border-default;
+                background: #0b0f19;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #00000088;
+                TouchArea {}
+
+                broken-col := VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VectorIcon {
+                            y: (parent.height - self.height) / 2;
+                            path-data: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01";
+                            icon-color: #fbbf24;
+                            icon-size: 16px;
+                        }
+                        Text {
+                            text: "失效卡片巡检与清理 (" + root.broken-count + " 项)";
+                            color: #fde68a;
+                            font-size: 14px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: brk-close.has-hover ? #dc2626 : transparent;
+                            VectorIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                path-data: "M18 6 6 18 M6 6l12 12";
+                                icon-color: brk-close.has-hover ? #ffffff : #94a3b8;
+                                icon-size: 13px;
+                            }
+                            brk-close := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.show-broken-modal = false; }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "以下已收纳项目的目标路径或本地文件已不存在；确认清理后将移除失效卡片，并将残留快捷方式移入系统回收站。";
+                        color: #94a3b8;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+
+                    if root.broken-items.length == 0: Rectangle {
+                        height: 80px;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: root.border-subtle;
+                        background: #0f1626;
+                        Text {
+                            text: "所有卡片指向路径均正常，暂无失效项目";
+                            color: #34d399;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.broken-items.length > 0: Rectangle {
+                        height: Math.min(260px, broken-list-col.preferred-height + 8px);
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: root.border-subtle;
+                        background: #090e1a;
+                        clip: true;
+
+                        broken-scroll := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: broken-list-col.preferred-height + 8px;
+
+                            broken-list-col := VerticalLayout {
+                                padding: 6px;
+                                spacing: 4px;
+                                for bi in root.broken-items: Rectangle {
+                                    height: 46px;
+                                    border-radius: 8px;
+                                    background: #111827;
+                                    border-width: 1px;
+                                    border-color: #1e293b;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 2px;
+                                            horizontal-stretch: 1;
+                                            Text {
+                                                text: bi.name + "  [" + bi.category_name + "]";
+                                                color: #f8fafc;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: bi.reason;
+                                                color: #94a3b8;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        HubBtn {
+                            text: "重新扫描";
+                            icon-path: "M23 4v6h-6 M1 20v-6h6 M3.51 9a9 9 0 0 1 14.85-3.36L23 10 M1 14l4.64 4.36A9 9 0 0 0 20.49 15";
+                            clicked => { root.scan-broken-items(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HubBtn {
+                            text: "关闭";
+                            clicked => { root.show-broken-modal = false; }
+                        }
+                        if root.broken-items.length > 0: HubBtn {
+                            text: "全部清理移除";
+                            h-pad: 16px;
+                            bg: #991b1b;
+                            bg-hover: #b91c1c;
+                            border-col: #ef4444;
+                            border-hover: #f87171;
+                            text-col: #ffffff;
+                            clicked => { root.clean-broken-items(); }
+                        }
+                    }
+                }
+            }
+        }
+        // ============================================================
+        // 遮罩浮层 6: 外部文件拖入高亮提示层
+        // ============================================================
+        if root.is-file-drop-hover: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #0b0f19cc;
+
+            Rectangle {
+                width: 440px;
+                height: 150px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 16px;
+                border-width: 2px;
+                border-color: root.accent-color;
+                background: root.panel-elevated-bg;
+                drop-shadow-blur: 28px;
+                drop-shadow-color: #00000088;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 12px;
+                        background: root.accent-soft;
+                        border-width: 1px;
+                        border-color: root.accent-border;
+                        VectorIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            path-data: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12";
+                            icon-color: root.accent-color;
+                            icon-size: 22px;
+                        }
+                    }
+                    Text {
+                        text: "松开鼠标即可快速收纳进工作台";
+                        color: #f8fafc;
+                        font-size: 15px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: root.selected-category-id >= 0
+                            ? "将直接归入当前选中的分类"
+                            : "松手后可自由选择目标分类";
+                        color: root.accent-color;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+        }
+    }
+}

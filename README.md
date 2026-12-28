@@ -1,0 +1,64 @@
+# Desktop Hub
+
+Windows 桌面收纳整理工具（桌面极简收纳盒）：把桌面上的快捷方式、文件和文件夹按分类收进一个工作台，桌面保持干净，需要时一键启动或原路恢复。
+
+## 功能
+
+- 桌面扫描与待整理收纳：自动发现桌面项目，勾选后批量收纳进分类
+- 分类管理：新建、重命名、删除、排序，36 款预设矢量图标可选
+- 卡片启动：点击启动应用/打开文件，支持以管理员身份运行、在文件夹中定位、复制路径
+- 拖拽收纳：外部文件直接拖入窗口即可收纳
+- 搜索与筛选：按名称搜索收纳项
+- 失效卡片巡检：检测目标路径已不存在的卡片，确认后清理并把残留快捷方式移入回收站
+- 放回桌面：收纳项可原路恢复到桌面
+- 吸顶停靠：窗口可停靠屏幕顶部边缘，鼠标靠近滑出
+- 系统托盘驻留、全局快捷键唤起、开机自启（可静默启动）
+- 外观设置：主题强调色、背景模式、壁纸遮罩暗度
+- 单实例运行，重复启动唤起已有窗口
+
+## 技术栈
+
+- Rust（edition 2021）+ Slint 1.19 UI
+- SQLite（rusqlite，bundled）
+- Windows API（windows crate）：托盘、快捷方式解析、图标提取、注册表自启等
+- 仅支持 Windows
+
+## 构建与运行
+
+需要 Rust 工具链（Windows 上构建）：
+
+```powershell
+cd desktop-hub-rs
+cargo run --release
+```
+
+打包发布版：
+
+```powershell
+cd desktop-hub-rs
+cargo build --release
+```
+
+产物为 `desktop-hub-rs/target/release/desktop-hub.exe`。构建时会通过 `build.rs` 编译 Slint 界面并嵌入根目录的 `app_icon.ico` 图标。
+
+## 数据存放
+
+默认在「文档\DesktopHub\」下：`desktophub.db` 为分类与收纳记录数据库，`Storage\` 为收纳文件存放目录。可通过环境变量 `DESKTOPHUB_DATA_DIR` 指定其他数据目录。
+
+## 目录结构
+
+```
+desktop-hub-rs/        Rust 版源码（现行版本）
+  src/main.rs          主程序与界面逻辑
+  src/db.rs            SQLite 数据层（分类/收纳项/设置）
+  src/win_sys.rs       Windows 系统集成（扫描、收纳、恢复、图标、自启）
+  src/tray_ipc.rs      系统托盘、单实例、全局快捷键
+  src/theme.rs         主题与图标预设
+  ui/app.slint         Slint 界面定义
+app_icon.ico           应用图标（构建时嵌入）
+prototype/             界面 HTML 原型
+```
+
+## 迁移说明（2026-12-28）
+
+本仓库由自建 Gitea 迁移到 GitHub，为代码快照，完整提交历史保留在 Gitea 备份中。旧版 Python（PyQt6）实现已移除，现行版本为 Rust 版（`desktop-hub-rs/`）。`app_icon.ico` 为二进制文件，快照推送时需另行补回，否则构建出的程序没有图标（不影响功能）。

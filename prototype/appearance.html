@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desktop Hub 原型 - 外观设置</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <nav class="demo-nav">
+    <a href="index.html">首页（有待整理，抽屉展开）</a>
+    <a href="empty.html">首页（无待整理，抽屉收起）</a>
+    <a href="categories.html">分类管理</a>
+    <a class="active" href="appearance.html">外观设置</a>
+  </nav>
+
+  <div class="app-shell">
+    <section class="settings-panel">
+      <div class="settings-head">
+        <h1>🎨 个性化与外观设置</h1>
+        <p class="hint">自定义主题强调色与背景风格，所选即所得</p>
+      </div>
+
+      <div class="theme-preview" id="preview">
+        <div class="pv-mini active"><span class="dot"></span><span>微信</span></div>
+        <div class="pv-mini"><span class="dot"></span><span>Cursor</span></div>
+        <div class="pv-mini"><span class="dot"></span><span>浏览器</span></div>
+        <div class="pv-mini"><span class="dot"></span><span>资料库</span></div>
+      </div>
+
+      <h2 class="section-label" id="themeLabel">主题强调色</h2>
+      <div class="accent-grid" id="accentGrid">
+        <button class="accent-btn active" data-accent="sky" type="button">● 天际蓝</button>
+        <button class="accent-btn" data-accent="violet" type="button">● 幻夜紫</button>
+        <button class="accent-btn" data-accent="emerald" type="button">● 极客绿</button>
+        <button class="accent-btn" data-accent="amber" type="button">● 落日橙</button>
+        <button class="accent-btn" data-accent="rose" type="button">● 极光粉</button>
+        <button class="accent-btn" data-accent="slate" type="button">● 石墨灰</button>
+      </div>
+
+      <label class="glass-row">
+        <input type="checkbox" id="glassCheck">
+        启用卡片与侧栏毛玻璃微透质感（半透明透显背景光影）
+      </label>
+
+      <h2 class="section-label" id="bgLabel">背景外观模式</h2>
+      <div class="mode-row">
+        <label><input type="radio" name="bgMode" value="default" checked> 默认黑曜石</label>
+        <label><input type="radio" name="bgMode" value="preset"> 质感渐变色</label>
+        <label><input type="radio" name="bgMode" value="custom"> 自定义壁纸图片</label>
+      </div>
+
+      <div class="preset-row" id="presetRow" hidden>
+        <button class="preset-btn active" data-preset="aurora" type="button">极地幽光</button>
+        <button class="preset-btn" data-preset="nebula" type="button">星云深邃</button>
+        <button class="preset-btn" data-preset="ocean" type="button">深蓝秘境</button>
+        <button class="preset-btn" data-preset="charcoal" type="button">黑曜金属</button>
+      </div>
+
+      <div class="custom-box" id="customBox" hidden>
+        <div>
+          <label class="btn">
+            📁 浏览本地图片...
+            <input id="wallpaperInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+          </label>
+          <span class="file-name" id="fileName">未选择图片文件</span>
+        </div>
+        <div class="hint" id="sliderLabel">壁纸遮罩暗度: 65% (保护前景文字高对比清晰度)</div>
+        <input id="opacitySlider" type="range" min="20" max="90" value="65">
+      </div>
+
+      <div class="settings-actions">
+        <button class="btn" id="resetBtn" type="button">↺ 恢复默认外观</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" id="doneBtn" type="button">完成</button>
+      </div>
+      <p class="hint" id="statusTip" style="margin-top:10px;">当前：天际蓝 / 默认黑曜石</p>
+    </section>
+  </div>
+  <script src="js/appearance.js"></script>
+</body>
+</html>

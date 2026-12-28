@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desktop Hub 原型 - 分类管理</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body data-inbox-count="4">
+  <nav class="demo-nav">
+    <a href="index.html">首页（有待整理，抽屉展开）</a>
+    <a href="empty.html">首页（无待整理，抽屉收起）</a>
+    <a class="active" href="categories.html">分类管理</a>
+    <a href="appearance.html">外观设置</a>
+  </nav>
+
+  <div class="app-shell">
+    <div class="window">
+      <header class="title-bar">
+        <span class="brand">⚡ Desktop Hub</span>
+        <span class="subtitle">桌面极简收纳盒</span>
+        <span class="badge">待整理: 4 | 已收纳: 6</span>
+        <input class="search" placeholder="🔍 搜索应用 / 文档 / 目录 (Enter 启动)...">
+        <button class="btn" id="toggleDrawerBtn">🧹 桌面整理</button>
+        <button class="btn">📂 收纳库</button>
+        <button class="win-btn">—</button>
+        <button class="win-btn close">✕</button>
+      </header>
+
+      <div class="cat-bar">
+        <button class="btn cat-scroll-btn" id="catScrollLeft" type="button" title="查看更前的分类">‹</button>
+        <div class="cat-tabs" id="catTabs">
+          <button class="tab" data-fixed="all">🌟 全部</button>
+          <button class="tab">🛠️ 开发工具</button>
+          <button class="tab">💬 办公通讯</button>
+        </div>
+        <button class="btn cat-scroll-btn" id="catScrollRight" type="button" title="查看更后的分类">›</button>
+        <button class="btn" id="newCatBtn">➕ 新建分类</button>
+        <a class="btn btn-primary" href="categories.html">⚙️ 管理分类</a>
+      </div>
+
+      <div class="popover" id="createPopover">
+        <strong style="color:#38bdf8">🏷️ 新建分类:</strong>
+        <button class="btn icon-pick" id="popIconBtn">📁 挑选图标 ▾</button>
+        <input id="catNameInput" placeholder="请输入新分类名称 (按 Enter 立即创建)...">
+        <span class="error-tip" id="createError">请输入分类名称</span>
+        <button class="btn btn-primary" id="createConfirm">✓ 确认创建</button>
+        <button class="btn" data-hide="#createPopover">✕ 取消</button>
+      </div>
+
+      <div class="body">
+        <aside class="drawer" id="drawer">
+          <div class="drawer-title">📥 待收纳桌面项目 (4 项)</div>
+          <div class="inbox-row">
+            <input type="checkbox">
+            <div>
+              <div class="name">VS Code</div>
+              <div class="desc">快捷方式</div>
+            </div>
+            <button class="archive-btn">📥 归类 ▾</button>
+          </div>
+        </aside>
+
+        <main class="workspace">
+          <div style="display:flex;align-items:center;margin-bottom:10px">
+            <div class="page-title">⚙️ 分类管理中心</div>
+            <span style="flex:1"></span>
+            <a class="btn btn-primary" href="index.html">✕ 返回工作台</a>
+          </div>
+          <p class="hint">💡 提示：点击左侧【图标】可更换；点击【🗑️ 删除】将在行内直接确认，所属项目会安全转移。</p>
+
+          <div class="cat-row">
+            <button class="btn icon-pick" id="catIcon1">🛠️</button>
+            <input value="开发工具">
+            <button class="btn">💾 保存</button>
+            <span class="badge">📦 3 项</span>
+            <div class="normal-actions" style="display:flex;gap:6px">
+              <button class="btn" disabled>▲</button>
+              <button class="btn">▼</button>
+              <button class="btn btn-danger" data-confirm-row>🗑️ 删除</button>
+            </div>
+            <div class="confirm-inline">
+              <span style="color:#f87171;font-size:12px;font-weight:600">⚠️ 确认删除?</span>
+              <button class="btn btn-danger">确定删除</button>
+              <button class="btn" data-cancel-del>取消</button>
+            </div>
+          </div>
+
+          <div class="cat-row">
+            <button class="btn icon-pick" id="catIcon2">💬</button>
+            <input value="办公通讯">
+            <button class="btn">💾 保存</button>
+            <span class="badge">📦 2 项</span>
+            <div class="normal-actions" style="display:flex;gap:6px">
+              <button class="btn">▲</button>
+              <button class="btn">▼</button>
+              <button class="btn btn-danger" data-confirm-row>🗑️ 删除</button>
+            </div>
+            <div class="confirm-inline">
+              <span style="color:#f87171;font-size:12px;font-weight:600">⚠️ 确认删除?</span>
+              <button class="btn btn-danger">确定删除</button>
+              <button class="btn" data-cancel-del>取消</button>
+            </div>
+          </div>
+
+          <div class="cat-row">
+            <button class="btn icon-pick" id="catIcon3">🌐</button>
+            <input value="">
+            <button class="btn">💾 保存</button>
+            <span class="badge">📦 1 项</span>
+            <div class="normal-actions" style="display:flex;gap:6px">
+              <button class="btn">▲</button>
+              <button class="btn" disabled>▼</button>
+              <button class="btn btn-danger" data-confirm-row>🗑️ 删除</button>
+            </div>
+            <div class="confirm-inline">
+              <span style="color:#f87171;font-size:12px;font-weight:600">⚠️ 确认删除?</span>
+              <button class="btn btn-danger">确定删除</button>
+              <button class="btn" data-cancel-del>取消</button>
+            </div>
+          </div>
+          <p class="hint">空名称点保存时，底部会提示：分类名称不能为空。</p>
+        </main>
+      </div>
+
+      <footer class="bottom-bar">
+        <span id="statusTip">✨ 分类管理：可换图标、改名、调整顺序。至少保留一个分类。</span>
+      </footer>
+    </div>
+  </div>
+
+  <div class="icon-grid" id="iconGrid">
+    <button>🛠️</button><button>💻</button><button>🚀</button><button>💬</button><button>🌐</button><button>📂</button>
+    <button>📄</button><button>📦</button><button>📊</button><button>🎨</button><button>🎮</button><button>🎵</button>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
