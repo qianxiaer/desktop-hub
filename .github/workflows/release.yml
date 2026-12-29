@@ -138,9 +138,11 @@ jobs:
           mkdir -p release-out
           ICON_ARGS=()
           if [[ -f app_icon.ico ]]; then
-            ICON_ARGS=(/DWITH_ICON "/DICON_PATH=$(pwd -W)/app_icon.ico")
+            ICON_ARGS=(/DWITH_ICON "/DICON_PATH=$(cygpath -w "$(pwd)/app_icon.ico")")
           fi
-          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "${MAKENSIS}" /V2 "/DVERSION=${RELEASE_VERSION}" "/DEXE_PATH=$(pwd -W)/desktop-hub-rs/target/release/desktop-hub.exe" "/DOUTFILE=$(pwd -W)/release-out/${SETUP_NAME}" "${ICON_ARGS[@]}" installer/desktop-hub.nsi
+          EXE_WIN="$(cygpath -w "$(pwd)/desktop-hub-rs/target/release/desktop-hub.exe")"
+          OUT_WIN="$(cygpath -w "$(pwd)/release-out/${SETUP_NAME}")"
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "${MAKENSIS}" /V2 "/DVERSION=${RELEASE_VERSION}" "/DEXE_PATH=${EXE_WIN}" "/DOUTFILE=${OUT_WIN}" "${ICON_ARGS[@]}" installer/desktop-hub.nsi
           ls -la release-out
 
       - name: 收集产物、校验 PE 版本、生成 SHA256SUMS 与 latest.json

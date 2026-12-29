@@ -14,6 +14,9 @@ Unicode True
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
+!insertmacro GetParameters
+!insertmacro GetOptions
+
 !ifndef VERSION
   !error "必须用 /DVERSION=X.Y.Z 传入版本号"
 !endif
@@ -34,6 +37,7 @@ BrandingText "DesktopHub ${VERSION}"
 
 ; PE 版本信息：FileVersion 必须是 ${VERSION}.0，客户端与发版 workflow 强校验
 VIProductVersion "${VERSION}.0"
+VIFileVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "DesktopHub"
 VIAddVersionKey "FileDescription" "DesktopHub 安装包 - 桌面极简收纳盒"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
@@ -96,8 +100,11 @@ Function .onInstSuccess
   ; 更新器以 /S /RELAUNCH=1 静默安装时，成功后拉起新版；
   ; 手工静默安装不带该参数，不自动启动。
   ${GetParameters} $R0
+  ClearErrors
   ${GetOptions} $R0 "/RELAUNCH=" $R1
-  ${If} $R1 == "1"
-    Exec '"$INSTDIR\desktop-hub.exe"'
+  ${IfNot} ${Errors}
+    ${If} $R1 == "1"
+      Exec '"$INSTDIR\desktop-hub.exe"'
+    ${EndIf}
   ${EndIf}
 FunctionEnd
