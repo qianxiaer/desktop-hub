@@ -44,10 +44,10 @@ cargo build --release
 
 ## 检查更新与发版
 
-- 更新源：GitHub Releases `qianxiaer/desktop-hub`，客户端读 `releases/latest/download/latest.json`，资产 `desktop-hub.exe` 必须与同 Tag 的 `SHA256SUMS.txt` 校验一致且 PE 内嵌版本等于目标版本才允许替换；只升不降。
-- 一键重启：新版下载到当前 exe 同目录暂存文件，校验通过后换名热替换并拉起新进程，旧进程退出后新进程清理 `.old` 残留。程序所在目录不可写时无法热替换，请把程序移到可写目录或手动下载覆盖。
+- 更新源：GitHub Releases `qianxiaer/desktop-hub`，客户端读 `releases/latest/download/latest.json`，资产必须与同 Tag 的 `SHA256SUMS.txt` 校验一致且 PE 内嵌版本等于目标版本才允许更新；只升不降。
+- 两种形态：便携版 `desktop-hub.exe` 下载到同目录暂存文件，校验通过后换名热替换并拉起新进程，旧进程退出后新进程清理 `.old` 残留；NSIS 安装包 `DesktopHub_<版本>_x64-setup.exe` 安装到 Program Files，更新时下载安装包校验后静默安装并重启。程序装在 Program Files 或所在目录不可写时自动走安装包流程。
 - 旧版本（0.1.0）没有更新机制，需手动下载一次 0.2.0 之后的版本，之后即可一键更新。
-- 发版：升 `desktop-hub-rs/Cargo.toml` 版本、更新 `CHANGELOG.md`，合并后推 `vX.Y.Z` Tag，GitHub Actions（`.github/workflows/release.yml`）在 Windows 上构建、PE 版本校验、生成 `latest.json`+`SHA256SUMS.txt` 并发布 Release；禁止重跑旧 Tag 降级 latest。
+- 发版：升 `desktop-hub-rs/Cargo.toml` 版本、更新 `CHANGELOG.md`，合并后推 `vX.Y.Z` Tag，GitHub Actions（`.github/workflows/release.yml`）在 Windows 上构建便携版 exe 与 NSIS 安装包、PE 版本校验、生成 `latest.json`+`SHA256SUMS.txt` 并发布 Release 四件套；禁止重跑旧 Tag 降级 latest。
 
 ## 数据存放
 

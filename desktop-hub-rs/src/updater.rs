@@ -5,9 +5,12 @@
 //! - 流式下载限额 + SHA256SUMS.txt 强制校验 + Windows PE / VS_FIXEDFILEINFO 版本校验
 //! - 后端下载会话制：界面只触发下载/应用，路径与哈希全由后端持有
 //! - Windows 同目录原子换名热替换 + --wait-pid 协作退出与残留清理
+//! - 资产分两类（asset_kind）：便携版 desktop-hub.exe 走热替换；
+//!   NSIS 安装包 DesktopHub_<版本>_x64-setup.exe 走静默安装流程。
+//!   装在 Program Files 或目录不可写时优先安装包，便携版优先热替换，不混用。
 //!
-//! desktop-hub 是单 exe 便携版，无安装包；旧版本（0.1.0）没有更新机制，
-//! 需手动下载一次带更新功能的版本，之后即可一键更新。
+//! 旧版本（0.1.0）没有更新机制，需手动下载一次带更新功能的版本，
+//! 之后即可一键更新。
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -32,6 +35,58 @@ pub const GITHUB_ASSET_HOSTS: [&str; 2] = [
 pub const UPDATE_LATEST_URL: &str =
     "https://github.com/qianxiaer/desktop-hub/releases/latest/download/latest.json";
 pub const ASSET_NAME: &str = "desktop-hub.exe";
+
+/// NSIS 安装包资产名（与 release.yml 生成名严格一致）。
+pub fn installer_asset_name(version: &str) -> String {
+    format!("DesktopHub_{version}_x64-setup.exe")
+}
+
+/// 更新资产分类：便携版走同目录热替换，安装包走静默安装，两条路不混。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetKind {
+    Portable,
+    Installer,
+}
+
+/// 按资产名分类。安装包名必须与目标版本严格匹配，防止拿旧版安装包
+/// 或同名仿冒资产走安装流程。
+pub fn classify_asset_name(name: &str, latest_version: &str) -> Option<AssetKind> {
+    if name.eq_ignore_ascii_case(ASSET_NAME) {
+        Some(AssetKind::Portable)
+    } else if name == installer_asset_name(latest_version) {
+        Some(AssetKind::Installer)
+    } else {
+        None
+    }
+}
+
+/// 是否优先走安装包：已安装在 Program Files，或当前目录不可写无法热替换。
+pub fn prefer_installer(installed: bool, dir_writable: bool) -> bool {
+    installed || !dir_writable
+}
+
+/// 当前 exe 是否位于某个 Program Files 目录下（NSIS 默认安装位置）。
+pub fn is_installed_path(exe: &Path, program_files_dirs: &[PathBuf]) -> bool {
+    fn norm(p: &Path) -> String {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    }
+    let exe_norm = norm(exe);
+    program_files_dirs.iter().any(|dir| {
+        let d = norm(dir);
+        !d.is_empty() && exe_norm.starts_with(&format!("{d}\\"))
+    })
+}
+
+fn program_files_dirs() -> Vec<PathBuf> {
+    ["ProgramW6432", "PROGRAMFILES", "PROGRAMFILES(X86)"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k))
+        .map(PathBuf::from)
+        .collect()
+}
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024; // 1 MiB
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024; // 64 KiB
@@ -121,6 +176,7 @@ pub struct UpdateInfo {
     pub has_update: bool,
     #[allow(dead_code)]
     pub asset_name: String,
+    pub asset_kind: AssetKind,
     pub asset_size: u64,
     pub asset_sha256: Option<String>,
     pub asset_url: String,
@@ -721,7 +777,8 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
         .map(|u| u.to_string());
 
     let mut sha256sums_url: Option<String> = None;
-    let mut asset: Option<UpdateInfo> = None;
+    let mut portable: Option<UpdateInfo> = None;
+    let mut installer: Option<UpdateInfo> = None;
     for a in &manifest.assets {
         if !is_safe_asset_name(&a.name) {
             continue;
@@ -733,42 +790,69 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
         };
         if a.name.eq_ignore_ascii_case("SHA256SUMS.txt") {
             sha256sums_url = Some(validated.to_string());
-        } else if a.name.eq_ignore_ascii_case(ASSET_NAME) && a.size <= MAX_UPDATE_ASSET_BYTES {
-            asset = Some(UpdateInfo {
-                current_version: current_ver.canonical_string(),
-                latest_version: latest_ver.canonical_string(),
-                tag_name: manifest.tag_name.clone(),
-                notes: manifest.body.clone().unwrap_or_default(),
-                html_url: html_url.clone(),
-                has_update: latest_ver > current_ver,
-                asset_name: a.name.clone(),
-                asset_size: a.size,
-                asset_sha256: a.sha256.as_deref().and_then(|s| normalize_sha256(s).ok()),
-                asset_url: validated.to_string(),
-                sha256sums_url: String::new(),
-                can_hot_swap: false,
-                writable_reason: None,
-            });
+            continue;
+        }
+        let Some(kind) = classify_asset_name(&a.name, &latest_ver.canonical_string()) else {
+            continue;
+        };
+        if a.size > MAX_UPDATE_ASSET_BYTES {
+            continue;
+        }
+        let info = UpdateInfo {
+            current_version: current_ver.canonical_string(),
+            latest_version: latest_ver.canonical_string(),
+            tag_name: manifest.tag_name.clone(),
+            notes: manifest.body.clone().unwrap_or_default(),
+            html_url: html_url.clone(),
+            has_update: latest_ver > current_ver,
+            asset_name: a.name.clone(),
+            asset_kind: kind,
+            asset_size: a.size,
+            asset_sha256: a.sha256.as_deref().and_then(|s| normalize_sha256(s).ok()),
+            asset_url: validated.to_string(),
+            sha256sums_url: String::new(),
+            can_hot_swap: false,
+            writable_reason: None,
+        };
+        match kind {
+            AssetKind::Portable => portable = Some(info),
+            AssetKind::Installer => installer = Some(info),
         }
     }
 
-    let mut info = asset.ok_or_else(|| {
+    // 先判断当前形态再选资产：安装版/不可写目录走安装包，便携版走热替换；
+    // 首选资产缺失时回退另一类，都没有才拒绝。
+    let exe_path = current_exe_path().ok();
+    let installed = exe_path
+        .as_deref()
+        .map(|p| is_installed_path(p, &program_files_dirs()))
+        .unwrap_or(false);
+    let writable = exe_path
+        .as_deref()
+        .and_then(|p| p.parent())
+        .map(|dir| probe_dir_writable(dir).map_err(|e| e.to_string()))
+        .unwrap_or_else(|| Err("无法定位当前程序所在目录".to_string()));
+    let dir_writable = writable.is_ok();
+
+    let chosen = if prefer_installer(installed, dir_writable) {
+        installer.or(portable)
+    } else {
+        portable.or(installer)
+    };
+    let mut info = chosen.ok_or_else(|| {
         format!(
-            "最新版 {} 的发布资产中没有 {ASSET_NAME}，请到 GitHub 手动下载",
-            latest_ver.canonical_string()
+            "最新版 {} 的发布资产中没有 {ASSET_NAME} 或 {}，请到 GitHub 手动下载",
+            latest_ver.canonical_string(),
+            installer_asset_name(&latest_ver.canonical_string())
         )
     })?;
     info.sha256sums_url = sha256sums_url
         .ok_or_else(|| "最新版发布资产缺少 SHA256SUMS.txt，已拒绝自动更新".to_string())?;
     let _ = manifest.name;
 
-    match current_exe_path().and_then(|p| {
-        p.parent()
-            .ok_or_else(|| "无法定位当前程序所在目录".to_string())
-            .and_then(probe_dir_writable)
-    }) {
-        Ok(()) => info.can_hot_swap = true,
-        Err(reason) => info.writable_reason = Some(reason),
+    info.can_hot_swap = info.asset_kind == AssetKind::Portable && dir_writable;
+    if let Err(reason) = writable {
+        info.writable_reason = Some(reason);
     }
     Ok(info)
 }
@@ -778,6 +862,7 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
 #[derive(Debug, Clone)]
 pub struct StagedSession {
     pub id: String,
+    asset_kind: AssetKind,
     staged_path: PathBuf,
     target_version: ParsedVersion,
     sha256: String,
@@ -834,7 +919,7 @@ fn download_update_inner(
         return Err("禁止降级或同版本更新".to_string());
     }
     // 重新校验 URL 绑定，不信任界面层传入的字符串
-    validate_asset_url(&info.asset_url, &info.tag_name, ASSET_NAME)?;
+    validate_asset_url(&info.asset_url, &info.tag_name, &info.asset_name)?;
     validate_asset_url(&info.sha256sums_url, &info.tag_name, "SHA256SUMS.txt")?;
 
     let sums_bytes =
@@ -843,29 +928,41 @@ fn download_update_inner(
         String::from_utf8(sums_bytes).map_err(|_| "SHA256SUMS.txt 不是有效 UTF-8".to_string())?;
     let sums = parse_sha256sums(&sums_text);
     let expected_hash = sums
-        .get(ASSET_NAME)
+        .get(&info.asset_name)
         .cloned()
-        .ok_or_else(|| format!("SHA256SUMS.txt 中没有 {ASSET_NAME} 的校验值"))?;
+        .ok_or_else(|| format!("SHA256SUMS.txt 中没有 {} 的校验值", info.asset_name))?;
     if let Some(manifest_hash) = &info.asset_sha256 {
         if *manifest_hash != expected_hash {
             return Err("更新清单与 SHA256SUMS.txt 的校验值不一致，已拒绝".to_string());
         }
     }
 
-    let exe = current_exe_path()?;
-    let exe_dir = exe
-        .parent()
-        .ok_or_else(|| "无法定位当前程序所在目录".to_string())?
-        .to_path_buf();
-    probe_dir_writable(&exe_dir)?;
+    // 便携版暂存到当前 exe 同目录（热替换要求）；安装包暂存到系统临时目录，
+    // 安装目录不可写也不影响下载，静默安装时由安装包提权写入。
+    let staged_dir = match info.asset_kind {
+        AssetKind::Portable => {
+            let exe = current_exe_path()?;
+            let exe_dir = exe
+                .parent()
+                .ok_or_else(|| "无法定位当前程序所在目录".to_string())?
+                .to_path_buf();
+            probe_dir_writable(&exe_dir)?;
+            exe_dir
+        }
+        AssetKind::Installer => std::env::temp_dir(),
+    };
 
     let seq = state.counter.fetch_add(1, Ordering::SeqCst);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let staged_path = exe_dir.join(format!(
-        "{UPDATE_TMP_PREFIX}{}-{seq}-{stamp}.tmp",
+    let staged_ext = match info.asset_kind {
+        AssetKind::Portable => "tmp",
+        AssetKind::Installer => "exe",
+    };
+    let staged_path = staged_dir.join(format!(
+        "{UPDATE_TMP_PREFIX}{}-{seq}-{stamp}.{staged_ext}",
         std::process::id()
     ));
 
@@ -928,6 +1025,7 @@ fn download_update_inner(
 
     let session = StagedSession {
         id: format!("{}-{seq}-{stamp}", std::process::id()),
+        asset_kind: info.asset_kind,
         staged_path,
         target_version: target_ver,
         sha256: actual_hash,
@@ -983,6 +1081,17 @@ pub fn apply_update_and_restart(state: &UpdaterState, session_id: &str) -> Resul
         return Err("更新文件校验未通过（可能已被外部改动），请重新下载".to_string());
     }
     verify_pe_file_and_version(&staged_path, session.target_version)?;
+
+    if session.asset_kind == AssetKind::Installer {
+        // 安装包流程：静默安装（/S）并让安装包在成功后拉起新版（/RELAUNCH=1），
+        // 当前进程立即退出释放 exe 文件占用；不做同目录热替换。
+        Command::new(&staged_path)
+            .args(["/S", "/RELAUNCH=1"])
+            .spawn()
+            .map_err(|e| format!("启动安装包失败: {e}"))?;
+        clear_session(state);
+        std::process::exit(0);
+    }
 
     let current_exe = current_exe_path()?;
     let exe_dir = current_exe
@@ -1067,12 +1176,19 @@ fn cleanup_update_leftovers() {
     if old_exe.exists() {
         let _ = fs::remove_file(&old_exe);
     }
+    let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(dir) = exe.parent() {
-        if let Ok(entries) = fs::read_dir(dir) {
+        dirs.push(dir.to_path_buf());
+    }
+    dirs.push(std::env::temp_dir());
+    for dir in dirs {
+        if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 let name_str = name.to_string_lossy();
-                if name_str.starts_with(UPDATE_TMP_PREFIX) && name_str.ends_with(".tmp") {
+                if name_str.starts_with(UPDATE_TMP_PREFIX)
+                    && (name_str.ends_with(".tmp") || name_str.ends_with(".exe"))
+                {
                     let _ = fs::remove_file(entry.path());
                 }
             }
@@ -1179,6 +1295,44 @@ mod tests {
         let map = parse_sha256sums(&content);
         assert_eq!(map.get("desktop-hub.exe"), Some(&hash));
         assert_eq!(map.len(), 2);
+    }
+
+    #[test]
+    fn asset_kind_classification() {
+        assert_eq!(
+            classify_asset_name("desktop-hub.exe", "0.2.1"),
+            Some(AssetKind::Portable)
+        );
+        assert_eq!(
+            classify_asset_name("DesktopHub_0.2.1_x64-setup.exe", "0.2.1"),
+            Some(AssetKind::Installer)
+        );
+        // 旧版安装包 / 仿冒名 / 其它资产不分类，绝不走安装流程
+        assert_eq!(classify_asset_name("DesktopHub_0.2.0_x64-setup.exe", "0.2.1"), None);
+        assert_eq!(classify_asset_name("setup.exe", "0.2.1"), None);
+        assert_eq!(classify_asset_name("SHA256SUMS.txt", "0.2.1"), None);
+        assert_eq!(classify_asset_name("latest.json", "0.2.1"), None);
+    }
+
+    #[test]
+    fn installer_preference_and_installed_path() {
+        assert!(prefer_installer(true, true));
+        assert!(prefer_installer(false, false));
+        assert!(!prefer_installer(false, true));
+        let pf = vec![PathBuf::from(r"C:\Program Files")];
+        assert!(is_installed_path(
+            Path::new(r"C:\Program Files\DesktopHub\desktop-hub.exe"),
+            &pf
+        ));
+        assert!(!is_installed_path(
+            Path::new(r"D:\Tools\desktop-hub.exe"),
+            &pf
+        ));
+        // 前缀相似但不是子目录不算已安装
+        assert!(!is_installed_path(
+            Path::new(r"C:\Program Files2\desktop-hub.exe"),
+            &pf
+        ));
     }
 
     #[test]
