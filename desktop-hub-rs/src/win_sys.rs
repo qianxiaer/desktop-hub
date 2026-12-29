@@ -12,9 +12,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetMonitorInfoW, GetObjectW,
-    MonitorFromWindow, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
-    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetDeviceCaps, GetMonitorInfoW,
+    GetObjectW, MonitorFromWindow, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HBITMAP, LOGPIXELSX, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Com::{
@@ -1831,6 +1831,22 @@ pub fn get_work_area(hwnd: Option<HWND>) -> (i32, i32, i32, i32) {
             (r.left, r.top, r.right - r.left, r.bottom - r.top)
         } else {
             (0, 0, 1920, 1040)
+        }
+    }
+}
+
+pub fn get_system_scale_factor() -> f32 {
+    unsafe {
+        let hdc = GetDC(HWND(std::ptr::null_mut()));
+        if hdc.0.is_null() {
+            return 1.0;
+        }
+        let dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+        let _ = ReleaseDC(HWND(std::ptr::null_mut()), hdc);
+        if dpi > 0 {
+            (dpi as f32 / 96.0).clamp(1.0, 4.0)
+        } else {
+            1.0
         }
     }
 }

@@ -19,8 +19,8 @@ use crate::win_sys::{
     activate_window_hwnd, apply_window_visual_effects, archive_item, build_desktop_item_info,
     copy_to_clipboard, detect_broken_items, ensure_desktop_shortcut_on_first_launch,
     get_autostart_state, get_cursor_pos, get_desktop_dirs_signature, get_storage_base_dir,
-    get_window_rect, get_work_area, has_tool_window_style, is_window_minimized,
-    launch_item_with_mode, load_or_extract_icon_raw, load_scaled_wallpaper,
+    get_system_scale_factor, get_window_rect, get_work_area, has_tool_window_style,
+    is_window_minimized, launch_item_with_mode, load_or_extract_icon_raw, load_scaled_wallpaper,
     load_scaled_wallpaper_raw, move_window_pos, open_in_explorer, pick_image_file,
     prune_icon_cache, resolve_icon_key_and_target, restore_item, scan_and_clean_desktop_items,
     send_to_trash, set_autostart_state, shell_open_async, sync_autostart_if_needed, BrokenItemInfo,
@@ -661,16 +661,69 @@ fn apply_top_dock_window_flags(win: &MainWindow, hwnd: HWND, on_top: bool) {
     crate::win_sys::set_stay_on_top(hwnd, on_top);
 }
 
+const DEFAULT_WIN_W: f32 = 1120.0;
+const DEFAULT_WIN_H: f32 = 700.0;
+const MIN_WIN_W: f32 = 860.0;
+const MIN_WIN_H: f32 = 540.0;
+const MAX_WIN_W: f32 = 2400.0;
+const MAX_WIN_H: f32 = 1440.0;
+
+fn fit_window_logical_size(
+    desired_w: f32,
+    desired_h: f32,
+    work_w_px: i32,
+    work_h_px: i32,
+    scale_factor: f32,
+) -> (f32, f32) {
+    let sf = if scale_factor.is_finite() && scale_factor > 0.5 {
+        scale_factor
+    } else {
+        1.0
+    };
+    let work_lw = (work_w_px as f32 / sf).floor().max(640.0);
+    let work_lh = (work_h_px as f32 / sf).floor().max(480.0);
+    let max_lw = (work_lw - 40.0).max(work_lw * 0.92).min(work_lw).floor();
+    let max_lh = (work_lh - 32.0).max(work_lh * 0.92).min(work_lh).floor();
+    let eff_min_w = MIN_WIN_W.min(max_lw);
+    let eff_min_h = MIN_WIN_H.min(max_lh);
+    (
+        desired_w.clamp(eff_min_w, max_lw),
+        desired_h.clamp(eff_min_h, max_lh),
+    )
+}
+
 fn configure_startup_hwnd(win: &MainWindow, st: &mut AppState, is_autostart: bool) {
     let Some(hwnd) = get_hwnd(win) else {
         return;
     };
     apply_window_visual_effects(hwnd);
     let (wx, wy, ww, wh) = get_work_area(Some(hwnd));
-    let sf = win.window().scale_factor();
-    let fallback_w = (st.saved_win_size.0 * sf).round() as i32;
-    let fallback_h = (st.saved_win_size.1 * sf).round() as i32;
-    let (_, _, win_w, win_h) = get_window_rect(hwnd).unwrap_or((0, 0, fallback_w, fallback_h));
+    let wsf = win.window().scale_factor();
+    let sf = if wsf.is_finite() && wsf > 0.5 {
+        wsf
+    } else {
+        get_system_scale_factor()
+    };
+    let (fit_lw, fit_lh) =
+        fit_window_logical_size(st.saved_win_size.0, st.saved_win_size.1, ww, wh, sf);
+    let target_pw = (fit_lw * sf).round() as i32;
+    let target_ph = (fit_lh * sf).round() as i32;
+    if let Some((_, _, cur_w, cur_h)) = get_window_rect(hwnd) {
+        if cur_w > ww
+            || cur_h > wh
+            || (cur_w - target_pw).abs() > 4
+            || (cur_h - target_ph).abs() > 4
+        {
+            win.window()
+                .set_size(slint::LogicalSize::new(fit_lw, fit_lh));
+        }
+    } else {
+        win.window()
+            .set_size(slint::LogicalSize::new(fit_lw, fit_lh));
+    }
+    st.saved_win_size = (fit_lw, fit_lh);
+    let win_w = target_pw.min(ww);
+    let win_h = target_ph.min(wh);
     if st.is_top_docked {
         let mut nx = st.dock_normal_x;
         if (nx == 0 && st.db.get_setting("dock_normal_x", "").is_empty())
@@ -686,8 +739,8 @@ fn configure_startup_hwnd(win: &MainWindow, st: &mut AppState, is_autostart: boo
         win.window()
             .set_position(slint::PhysicalPosition::new(nx, ty));
     } else {
-        let cx = wx + (ww - win_w) / 2;
-        let cy = wy + (wh - win_h) / 2;
+        let cx = (wx + (ww - win_w) / 2).max(wx);
+        let cy = (wy + (wh - win_h) / 2).max(wy);
         move_window_pos(hwnd, cx, cy);
         win.window()
             .set_position(slint::PhysicalPosition::new(cx, cy));
@@ -733,15 +786,15 @@ fn main() {
         .parse()
         .unwrap_or(0);
     let saved_w: f32 = db
-        .get_setting("window_width", "1320")
+        .get_setting("window_width", "1120")
         .parse::<f32>()
-        .unwrap_or(1320.0)
-        .clamp(1080.0, 2400.0);
+        .unwrap_or(DEFAULT_WIN_W)
+        .clamp(MIN_WIN_W, MAX_WIN_W);
     let saved_h: f32 = db
-        .get_setting("window_height", "820")
+        .get_setting("window_height", "700")
         .parse::<f32>()
-        .unwrap_or(820.0)
-        .clamp(680.0, 1440.0);
+        .unwrap_or(DEFAULT_WIN_H)
+        .clamp(MIN_WIN_H, MAX_WIN_H);
 
     set_tray_top_docked(is_top_docked);
     update_global_hotkey(hotkey_enabled, &hotkey_preset);
@@ -911,11 +964,13 @@ fn main() {
     let init_show = !is_autostart || is_top_docked;
     {
         let (wx0, wy0, ww0, wh0) = get_work_area(None);
-        let sf = win.window().scale_factor();
-        let max_lw = ((ww0 as f32) / sf).max(1080.0);
-        let max_lh = ((wh0 as f32) / sf).max(680.0);
-        let init_lw = saved_w.clamp(1080.0, max_lw);
-        let init_lh = saved_h.clamp(680.0, max_lh);
+        let wsf = win.window().scale_factor();
+        let sf = if wsf > 1.01 {
+            wsf
+        } else {
+            get_system_scale_factor().max(wsf)
+        };
+        let (init_lw, init_lh) = fit_window_logical_size(saved_w, saved_h, ww0, wh0, sf);
         let approx_w = (init_lw * sf).round() as i32;
         let approx_h = (init_lh * sf).round() as i32;
         let (init_x, init_y) = {
@@ -938,7 +993,10 @@ fn main() {
                     (nx, wy0)
                 }
             } else {
-                (wx0 + (ww0 - approx_w) / 2, wy0 + (wh0 - approx_h) / 2)
+                (
+                    (wx0 + (ww0 - approx_w) / 2).max(wx0),
+                    (wy0 + (wh0 - approx_h) / 2).max(wy0),
+                )
             }
         };
         win.window()
@@ -1027,7 +1085,7 @@ fn main() {
                         let sf = win_ref.scale_factor();
                         let lw = (phys_size.width as f32 / sf).round();
                         let lh = (phys_size.height as f32 / sf).round();
-                        if lw >= 1080.0 && lh >= 680.0 {
+                        if lw >= 640.0 && lh >= 480.0 {
                             pending_size_cb.set(Some((lw, lh)));
                             let ww_r = ww_ev.clone();
                             let st_r = Rc::clone(&st_ev);
@@ -1276,7 +1334,16 @@ fn main() {
                             apply_top_dock_window_flags(&w, hwnd, next);
                             activate_window_hwnd(hwnd);
                             let (wx, wy, ww, wh) = get_work_area(Some(hwnd));
-                            let (_, _, win_w, win_h) = get_window_rect(hwnd).unwrap_or((0, 0, 1320, 820));
+                            let wsf = w.window().scale_factor();
+                            let sf = if wsf.is_finite() && wsf > 0.5 {
+                                wsf
+                            } else {
+                                get_system_scale_factor()
+                            };
+                            let fallback_w = (st.saved_win_size.0 * sf).round() as i32;
+                            let fallback_h = (st.saved_win_size.1 * sf).round() as i32;
+                            let (_, _, win_w, win_h) =
+                                get_window_rect(hwnd).unwrap_or((0, 0, fallback_w, fallback_h));
                             if next {
                                 let mut nx = st.dock_normal_x;
                                 if nx + win_w < wx + 100 || nx > wx + ww - 100 {
@@ -1289,7 +1356,11 @@ fn main() {
                                     Some(Instant::now() + Duration::from_millis(2500));
                                 set_status_tip_timed(&w, &st, "已开启顶部吸顶自动隐藏");
                             } else {
-                                move_window_pos(hwnd, wx + (ww - win_w) / 2, wy + (wh - win_h) / 2);
+                                move_window_pos(
+                                    hwnd,
+                                    (wx + (ww - win_w) / 2).max(wx),
+                                    (wy + (wh - win_h) / 2).max(wy),
+                                );
                                 set_status_tip_timed(&w, &st, "已切换为桌面居中显示");
                             }
                         } else {
@@ -2506,4 +2577,29 @@ fn main() {
 
     let _ = slint::run_event_loop_until_quit();
     remove_tray_icon();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fit_window_logical_size_scales_and_clamps() {
+        // 1080p@150%: work area 1920x1008 -> logical 1280x672, safe max 1240x640
+        let (w, h) = fit_window_logical_size(DEFAULT_WIN_W, DEFAULT_WIN_H, 1920, 1008, 1.5);
+        assert_eq!((w, h), (1120.0, 640.0));
+
+        // Old DB saved 1320x820 on 1080p@150% should clamp inside safe work area
+        let (w2, h2) = fit_window_logical_size(1320.0, 820.0, 1920, 1008, 1.5);
+        assert_eq!((w2, h2), (1240.0, 640.0));
+
+        // 1080p@175%: work area 1920x1008 -> logical 1097x576, safe max 1057x544
+        let (w3, h3) = fit_window_logical_size(1320.0, 820.0, 1920, 1008, 1.75);
+        assert!(w3 <= 1057.0 && h3 <= 544.0);
+        assert!(w3 * 1.75 <= 1920.0 && h3 * 1.75 <= 1008.0);
+
+        // 2K@100%: keeps default size
+        let (w4, h4) = fit_window_logical_size(DEFAULT_WIN_W, DEFAULT_WIN_H, 2560, 1392, 1.0);
+        assert_eq!((w4, h4), (1120.0, 700.0));
+    }
 }
