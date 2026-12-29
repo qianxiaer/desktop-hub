@@ -15,6 +15,7 @@ Windows 桌面收纳整理工具（桌面极简收纳盒）：把桌面上的快
 - 系统托盘驻留、全局快捷键唤起、开机自启（可静默启动）
 - 外观设置：主题强调色、背景模式、壁纸遮罩暗度
 - 单实例运行，重复启动唤起已有窗口
+- 检查更新与一键重启更新：设置里检查 GitHub Releases 新版，下载校验后一键重启到新版本（启动时也会静默检查并提示）
 
 ## 技术栈
 
@@ -40,6 +41,13 @@ cargo build --release
 ```
 
 产物为 `desktop-hub-rs/target/release/desktop-hub.exe`。构建时会通过 `build.rs` 编译 Slint 界面并嵌入根目录的 `app_icon.ico` 图标。
+
+## 检查更新与发版
+
+- 更新源：GitHub Releases `qianxiaer/desktop-hub`，客户端读 `releases/latest/download/latest.json`，资产 `desktop-hub.exe` 必须与同 Tag 的 `SHA256SUMS.txt` 校验一致且 PE 内嵌版本等于目标版本才允许替换；只升不降。
+- 一键重启：新版下载到当前 exe 同目录暂存文件，校验通过后换名热替换并拉起新进程，旧进程退出后新进程清理 `.old` 残留。程序所在目录不可写时无法热替换，请把程序移到可写目录或手动下载覆盖。
+- 旧版本（0.1.0）没有更新机制，需手动下载一次 0.2.0 之后的版本，之后即可一键更新。
+- 发版：升 `desktop-hub-rs/Cargo.toml` 版本、更新 `CHANGELOG.md`，合并后推 `vX.Y.Z` Tag，GitHub Actions（`.github/workflows/release.yml`）在 Windows 上构建、PE 版本校验、生成 `latest.json`+`SHA256SUMS.txt` 并发布 Release；禁止重跑旧 Tag 降级 latest。
 
 ## 数据存放
 

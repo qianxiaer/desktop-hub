@@ -2,6 +2,7 @@
 
 mod db;
 mod theme;
+mod updater;
 mod tray_ipc;
 mod win_sys;
 
@@ -35,7 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
@@ -86,6 +87,15 @@ struct AppState {
     pending_manual_tip: bool,
     async_scan_tx: mpsc::Sender<AsyncInboxPayload>,
     async_scan_timer: Rc<Timer>,
+    updater: Arc<updater::UpdaterState>,
+    update_info: Option<updater::UpdateInfo>,
+    update_busy: bool,
+}
+
+enum UpdateEvent {
+    Checked(Result<updater::UpdateInfo, String>, bool),
+    Progress(u64, u64),
+    Downloaded(Result<String, String>),
 }
 
 struct WarmupPayload {
@@ -703,6 +713,8 @@ fn show_and_activate(win: &MainWindow, state: &mut AppState) {
 }
 
 fn main() {
+    // 一键更新重启：新进程先等旧进程退出并清理 .old，再接管单实例互斥量
+    updater::wait_old_process_and_cleanup(updater::parse_wait_pid_from_args());
     let (tx, rx) = mpsc::channel::<AppEvent>();
     let Some(_instance_guard) = acquire_single_instance(tx.clone()) else {
         // 已有实例运行并已唤醒，当前进程退出
@@ -738,6 +750,8 @@ fn main() {
     win.set_cur_hotkey_enabled(hotkey_enabled);
     win.set_cur_hotkey_preset(SharedString::from(hotkey_preset.as_str()));
     win.set_cur_auto_clean(auto_clean_duplicates);
+    win.set_app_version(SharedString::from(env!("CARGO_PKG_VERSION")));
+    win.set_update_status(SharedString::from("点击检查更新（GitHub Releases）"));
 
     // 填充静态预设列表
     let icon_models: Vec<IconPresetModel> = PRESET_ICONS
@@ -815,6 +829,9 @@ fn main() {
         pending_manual_tip: false,
         async_scan_tx,
         async_scan_timer: Rc::clone(&async_scan_timer),
+        updater: Arc::new(updater::UpdaterState::new()),
+        update_info: None,
+        update_busy: false,
     }));
 
     let (init_cards, init_shortcuts, init_bg_mode, init_bg_path) = {
@@ -2121,6 +2138,163 @@ fn main() {
                 }
             }
         });
+    }
+
+
+    // --- 检查更新 / 一键下载重启（GitHub Releases） ---
+    {
+        let (update_tx, update_rx) = mpsc::channel::<UpdateEvent>();
+        let update_timer = Rc::new(Timer::default());
+        {
+            let ww = win.as_weak();
+            let st_ref = Rc::clone(&state);
+            update_timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+                let Ok(event) = update_rx.try_recv() else { return };
+                let Some(w) = ww.upgrade() else { return };
+                match event {
+                    UpdateEvent::Checked(result, manual) => {
+                        let mut st = st_ref.borrow_mut();
+                        st.update_busy = false;
+                        w.set_update_busy(false);
+                        match result {
+                            Ok(info) => {
+                                let has = info.has_update;
+                                let msg = if has {
+                                    let notes: String = info.notes.trim().chars().take(120).collect();
+                                    if notes.is_empty() {
+                                        format!("发现新版 v{}（当前 v{}），点击「下载并重启更新」", info.latest_version, info.current_version)
+                                    } else {
+                                        format!("发现新版 v{}（当前 v{}）：{notes}", info.latest_version, info.current_version)
+                                    }
+                                } else {
+                                    format!("已是最新版 v{}", info.current_version)
+                                };
+                                w.set_update_available(has);
+                                w.set_update_status(SharedString::from(&msg));
+                                if has || manual {
+                                    set_status_tip_timed(&w, &st, msg);
+                                }
+                                st.update_info = Some(info);
+                            }
+                            Err(e) => {
+                                let msg = format!("检查更新失败: {e}");
+                                w.set_update_status(SharedString::from(&msg));
+                                if manual {
+                                    set_status_tip_timed(&w, &st, msg);
+                                }
+                            }
+                        }
+                    }
+                    UpdateEvent::Progress(done, total) => {
+                        let pct = if total > 0 {
+                            ((done as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as i32
+                        } else {
+                            0
+                        };
+                        w.set_update_status(SharedString::from(format!(
+                            "正在下载更新… {pct}%（{:.1} / {:.1} MB）",
+                            done as f64 / 1048576.0,
+                            total as f64 / 1048576.0
+                        )));
+                    }
+                    UpdateEvent::Downloaded(result) => {
+                        let mut st = st_ref.borrow_mut();
+                        st.update_busy = false;
+                        w.set_update_busy(false);
+                        match result {
+                            Ok(session_id) => {
+                                w.set_update_status(SharedString::from("下载校验通过，正在重启到新版本…"));
+                                let updater = Arc::clone(&st.updater);
+                                drop(st);
+                                remove_tray_icon();
+                                if let Err(e) = updater::apply_update_and_restart(&updater, &session_id) {
+                                    let st = st_ref.borrow();
+                                    let msg = format!("应用更新失败: {e}");
+                                    w.set_update_status(SharedString::from(&msg));
+                                    set_status_tip_timed(&w, &st, msg);
+                                }
+                            }
+                            Err(e) => {
+                                let msg = format!("下载更新失败: {e}");
+                                w.set_update_status(SharedString::from(&msg));
+                                set_status_tip_timed(&w, &st, msg);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        // 启动静默检查一次（只提示，不自动下载）
+        {
+            let tx = update_tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(UpdateEvent::Checked(updater::check_for_updates(), false));
+            });
+        }
+        {
+            let ww = win.as_weak();
+            let st_ref = Rc::clone(&state);
+            let tx = update_tx.clone();
+            win.on_check_update(move || {
+                let Some(w) = ww.upgrade() else { return };
+                {
+                    let mut st = st_ref.borrow_mut();
+                    if st.update_busy {
+                        return;
+                    }
+                    st.update_busy = true;
+                }
+                w.set_update_busy(true);
+                w.set_update_status(SharedString::from("正在检查更新…"));
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(UpdateEvent::Checked(updater::check_for_updates(), true));
+                });
+            });
+        }
+        {
+            let ww = win.as_weak();
+            let st_ref = Rc::clone(&state);
+            let tx = update_tx.clone();
+            win.on_download_and_restart_update(move || {
+                let Some(w) = ww.upgrade() else { return };
+                let (info, updater) = {
+                    let mut st = st_ref.borrow_mut();
+                    if st.update_busy {
+                        return;
+                    }
+                    let Some(info) = st.update_info.clone() else {
+                        set_status_tip_timed(&w, &st, "请先检查更新");
+                        return;
+                    };
+                    if !info.has_update {
+                        set_status_tip_timed(&w, &st, "已是最新版，无需更新");
+                        return;
+                    }
+                    if !info.can_hot_swap {
+                        let reason = info.writable_reason.clone().unwrap_or_else(|| "当前程序目录不可写".to_string());
+                        w.set_update_status(SharedString::from(&reason));
+                        set_status_tip_timed(&w, &st, reason);
+                        return;
+                    }
+                    st.update_busy = true;
+                    (info, Arc::clone(&st.updater))
+                };
+                w.set_update_busy(true);
+                w.set_update_status(SharedString::from("正在下载更新…"));
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let progress_tx = tx.clone();
+                    let result = updater::download_update(&updater, &info, move |done, total| {
+                        let _ = progress_tx.send(UpdateEvent::Progress(done, total));
+                    })
+                    .map(|session| session.id);
+                    let _ = tx.send(UpdateEvent::Downloaded(result));
+                });
+            });
+        }
+        // 定时器随窗口存活：泄漏 Rc 保持轮询（进程生命周期内单例）
+        std::mem::forget(update_timer);
     }
 
     // --- 外观设置回调 ---
