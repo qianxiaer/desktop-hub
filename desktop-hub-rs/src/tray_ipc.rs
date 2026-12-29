@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
+    POINT, WPARAM,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING,
@@ -24,10 +25,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
-    SetForegroundWindow, TrackPopupMenu, TranslateMessage, HMENU, IDI_APPLICATION, MF_CHECKED,
-    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
-    WM_APP, WM_CLOSE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    GetCursorPos, GetMessageW, GetSystemMetrics, LoadIconW, LoadImageW, PostMessageW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON,
+    HMENU, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MF_UNCHECKED, MSG, SM_CXSMICON, SM_CYSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    TPM_RETURNCMD, WM_APP, WM_CLOSE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_RBUTTONUP,
+    WNDCLASSW,
 };
 
 #[derive(Debug, Clone)]
@@ -40,6 +43,7 @@ pub enum AppEvent {
     TrayToggleTopDock,
     TrayToggleAutostart,
     TrayOpenSettings,
+    TrayCheckUpdate,
     TrayOpenStorage,
     TrayQuit,
 }
@@ -160,6 +164,7 @@ const CMD_SHOW: usize = 1001;
 const CMD_TOPDOCK: usize = 1006;
 const CMD_AUTOSTART: usize = 1002;
 const CMD_SETTINGS: usize = 1003;
+const CMD_CHECK_UPDATE: usize = 1007;
 const CMD_STORAGE: usize = 1004;
 const CMD_QUIT: usize = 1005;
 
@@ -285,7 +290,8 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     let w_show = to_wide("打开工作台");
     let w_dock = to_wide("吸顶自动隐藏");
     let w_auto = to_wide("开机自启动");
-    let w_set = to_wide("个性化与系统设置");
+    let w_set = to_wide("系统与外观设置");
+    let w_upd = to_wide("检查更新");
     let w_store = to_wide("打开物理收纳库");
     let w_quit = to_wide("退出软件");
 
@@ -304,6 +310,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     let _ = AppendMenuW(menu, dock_flag, CMD_TOPDOCK, PCWSTR(w_dock.as_ptr()));
     let _ = AppendMenuW(menu, auto_flag, CMD_AUTOSTART, PCWSTR(w_auto.as_ptr()));
     let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS, PCWSTR(w_set.as_ptr()));
+    let _ = AppendMenuW(menu, MF_STRING, CMD_CHECK_UPDATE, PCWSTR(w_upd.as_ptr()));
     let _ = AppendMenuW(menu, MF_STRING, CMD_STORAGE, PCWSTR(w_store.as_ptr()));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, PCWSTR(w_quit.as_ptr()));
@@ -336,6 +343,9 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             }
             CMD_SETTINGS => {
                 let _ = tx.send(AppEvent::TrayOpenSettings);
+            }
+            CMD_CHECK_UPDATE => {
+                let _ = tx.send(AppEvent::TrayCheckUpdate);
             }
             CMD_STORAGE => {
                 let _ = tx.send(AppEvent::TrayOpenStorage);
@@ -380,9 +390,18 @@ pub fn spawn_tray_thread(tx: Sender<AppEvent>) {
         };
 
         // winres 默认将可执行文件首个图标嵌入为资源 ID 1
-        let hicon = LoadIconW(hinst, PCWSTR(1usize as *const u16))
-            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
-            .unwrap_or_default();
+        let hicon = LoadImageW(
+            HINSTANCE::from(hinst),
+            PCWSTR(1usize as *const u16),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED,
+        )
+        .map(|h| HICON(h.0))
+        .or_else(|_| LoadIconW(hinst, PCWSTR(1usize as *const u16)))
+        .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+        .unwrap_or_default();
 
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,

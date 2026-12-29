@@ -1,4 +1,4 @@
-; DesktopHub NSIS 安装包脚本
+﻿; DesktopHub NSIS 安装包脚本
 ; 由 CI 用 makensis 编译，必填定义：
 ;   /DVERSION=0.2.1            版本号（X.Y.Z）
 ;   /DEXE_PATH=<path>          待打包的 desktop-hub.exe 路径
@@ -66,9 +66,10 @@ Section "DesktopHub" SecMain
   File "/oname=desktop-hub.exe" "${EXE_PATH}"
 
   CreateDirectory "$SMPROGRAMS\DesktopHub"
-  CreateShortcut "$SMPROGRAMS\DesktopHub\DesktopHub.lnk" "$INSTDIR\desktop-hub.exe"
+  Delete "$SMPROGRAMS\DesktopHub\*.lnk"
+  CreateShortcut "$SMPROGRAMS\DesktopHub\DesktopHub.lnk" "$INSTDIR\desktop-hub.exe" "" "$INSTDIR\desktop-hub.exe" 0
   CreateShortcut "$SMPROGRAMS\DesktopHub\卸载 DesktopHub.lnk" "$INSTDIR\uninstall.exe"
-  CreateShortcut "$DESKTOP\DesktopHub.lnk" "$INSTDIR\desktop-hub.exe"
+  CreateShortcut "$DESKTOP\DesktopHub.lnk" "$INSTDIR\desktop-hub.exe" "" "$INSTDIR\desktop-hub.exe" 0
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "Software\DesktopHub" "InstallDir" "$INSTDIR"
@@ -80,6 +81,9 @@ Section "DesktopHub" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub" "DisplayIcon" "$INSTDIR\desktop-hub.exe"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub" "NoRepair" 1
+
+  ; 强制刷新 Windows Explorer 图标缓存，避免旧版空白快捷方式残留
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 SectionEnd
 
 Section "Uninstall"
@@ -89,6 +93,7 @@ Section "Uninstall"
   Delete "$DESKTOP\DesktopHub.lnk"
   Delete "$SMPROGRAMS\DesktopHub\DesktopHub.lnk"
   Delete "$SMPROGRAMS\DesktopHub\卸载 DesktopHub.lnk"
+  Delete "$SMPROGRAMS\DesktopHub\*.lnk"
   RMDir "$SMPROGRAMS\DesktopHub"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub"

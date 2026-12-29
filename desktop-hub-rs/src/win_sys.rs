@@ -6,7 +6,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use windows::core::{Interface, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, MAX_PATH, POINT, RECT, S_OK};
+use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, MAX_PATH, POINT, RECT, S_OK, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_ROUND,
@@ -24,6 +24,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
@@ -42,10 +43,12 @@ use windows::Win32::UI::Shell::{
     SHIL_EXTRALARGE, SHIL_JUMBO, SLGP_RAWPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetCursorPos, GetIconInfo, GetWindowLongW, GetWindowRect, IsIconic,
-    SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON,
-    HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE,
-    SW_SHOW, SW_SHOWNORMAL, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    DestroyIcon, GetCursorPos, GetIconInfo, GetSystemMetrics, GetWindowLongW, GetWindowRect,
+    IsIconic, LoadImageW, SendMessageW, SetForegroundWindow, SetWindowLongW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, ICON_BIG, ICON_SMALL,
+    IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_SETICON,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 const AUTOSTART_REG_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -1726,8 +1729,48 @@ unsafe fn hicon_to_rgba(hicon: HICON) -> Option<(u32, u32, Vec<u8>)> {
     result
 }
 
+fn apply_window_icon(hwnd: HWND) {
+    unsafe {
+        let Ok(hinst) = GetModuleHandleW(None) else {
+            return;
+        };
+        let hinst = HINSTANCE::from(hinst);
+        if let Ok(big) = LoadImageW(
+            hinst,
+            PCWSTR(1usize as *const u16),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON),
+            GetSystemMetrics(SM_CYICON),
+            LR_DEFAULTCOLOR | LR_SHARED,
+        ) {
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                WPARAM(ICON_BIG as usize),
+                LPARAM(big.0 as isize),
+            );
+        }
+        if let Ok(small) = LoadImageW(
+            hinst,
+            PCWSTR(1usize as *const u16),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED,
+        ) {
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                WPARAM(ICON_SMALL as usize),
+                LPARAM(small.0 as isize),
+            );
+        }
+    }
+}
+
 // --- Win11 DWM 原生圆角与暗色外观适配 ---
 pub fn apply_window_visual_effects(hwnd: HWND) {
+    apply_window_icon(hwnd);
     unsafe {
         let dark = BOOL(1);
         let _ = DwmSetWindowAttribute(

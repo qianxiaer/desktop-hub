@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=../app_icon.ico");
     slint_build::compile("ui/app.slint").expect("Slint build failed");
 
     #[cfg(windows)]
@@ -10,6 +11,6 @@ fn main() {
         }
         res.set("ProductName", "DesktopHub");
         res.set("FileDescription", "DesktopHub - 桌面极简收纳盒");
-        let _ = res.compile();
+        res.compile().expect("Windows resource compilation failed");
     }
 }

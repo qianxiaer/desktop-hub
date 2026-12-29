@@ -116,7 +116,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! -f app_icon.ico ]]; then
-            echo "::warning::仓库缺少 app_icon.ico，构建出的程序没有图标（不影响功能）；补传后重新发版即可"
+            echo "::error::仓库缺少 app_icon.ico，已中止发版" >&2
+            exit 1
           fi
           cd desktop-hub-rs
           cargo test --release
@@ -136,13 +137,14 @@ jobs:
           fi
           echo "makensis: ${MAKENSIS}"
           mkdir -p release-out
-          ICON_ARGS=()
-          if [[ -f app_icon.ico ]]; then
-            ICON_ARGS=(/DWITH_ICON "/DICON_PATH=$(cygpath -w "$(pwd)/app_icon.ico")")
+          if [[ ! -f app_icon.ico ]]; then
+            echo "::error::仓库缺少 app_icon.ico，已中止打包" >&2
+            exit 1
           fi
+          ICON_ARGS=(/DWITH_ICON "/DICON_PATH=$(cygpath -w "$(pwd)/app_icon.ico")")
           EXE_WIN="$(cygpath -w "$(pwd)/desktop-hub-rs/target/release/desktop-hub.exe")"
           OUT_WIN="$(cygpath -w "$(pwd)/release-out/${SETUP_NAME}")"
-          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "${MAKENSIS}" /V2 "/DVERSION=${RELEASE_VERSION}" "/DEXE_PATH=${EXE_WIN}" "/DOUTFILE=${OUT_WIN}" "${ICON_ARGS[@]}" installer/desktop-hub.nsi
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "${MAKENSIS}" /V2 /INPUTCHARSET UTF8 "/DVERSION=${RELEASE_VERSION}" "/DEXE_PATH=${EXE_WIN}" "/DOUTFILE=${OUT_WIN}" "${ICON_ARGS[@]}" installer/desktop-hub.nsi
           ls -la release-out
 
       - name: 收集产物、校验 PE 版本、生成 SHA256SUMS 与 latest.json
@@ -152,7 +154,7 @@ jobs:
           mkdir -p release-out
           cp -f desktop-hub-rs/target/release/desktop-hub.exe release-out/desktop-hub.exe
           for f in "release-out/desktop-hub.exe" "release-out/${SETUP_NAME}"; do
-            powershell -NoProfile -Command '$v = (Get-Item "'"$f"'").VersionInfo.FileVersion; Write-Host "'"$f"' PE FileVersion: $v"; if (-not $v) { Write-Error "PE 缺少 FileVersion"; exit 1 }; $parts = @($v.Split(".") | ForEach-Object { [int]$_ }); while ($parts.Count -lt 4) { $parts += 0 }; $exp = @($env:RELEASE_VERSION.Split(".") | ForEach-Object { [int]$_ }); while ($exp.Count -lt 4) { $exp += 0 }; if (($parts -join ".") -ne ($exp -join ".")) { Write-Error "PE 版本与 Tag 不一致"; exit 1 }'
+            powershell -NoProfile -Command '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $vi = (Get-Item "'"$f"'").VersionInfo; $v = $vi.FileVersion; $desc = $vi.FileDescription; Write-Host "'"$f"' PE FileVersion: $v | FileDescription: $desc"; if (-not $v) { Write-Error "PE 缺少 FileVersion"; exit 1 }; if (-not $desc -or $desc -notmatch "桌面极简收纳盒") { Write-Error "PE FileDescription 疑似乱码或缺失: $desc"; exit 1 }; $parts = @($v.Split(".") | ForEach-Object { [int]$_ }); while ($parts.Count -lt 4) { $parts += 0 }; $exp = @($env:RELEASE_VERSION.Split(".") | ForEach-Object { [int]$_ }); while ($exp.Count -lt 4) { $exp += 0 }; if (($parts -join ".") -ne ($exp -join ".")) { Write-Error "PE 版本与 Tag 不一致"; exit 1 }'
           done
           python3 - <<'PY'
           import hashlib, json, os, re, sys

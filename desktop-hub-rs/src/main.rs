@@ -1386,6 +1386,15 @@ fn main() {
                         refresh_theme(&w, &st);
                         w.set_show_settings_modal(true);
                     }
+                    AppEvent::TrayCheckUpdate => {
+                        {
+                            let mut st = st_ev.borrow_mut();
+                            show_and_activate(&w, &mut st);
+                            refresh_theme(&w, &st);
+                            w.set_show_settings_modal(true);
+                        }
+                        w.invoke_check_update();
+                    }
                     AppEvent::TrayOpenStorage => {
                         let dir = get_storage_base_dir();
                         shell_open_async(dir.to_string_lossy().into_owned());
@@ -2241,6 +2250,11 @@ fn main() {
                                     format!("已是最新版 v{}", info.current_version)
                                 };
                                 w.set_update_available(has);
+                                w.set_update_latest_version(if has {
+                                    SharedString::from(&info.latest_version)
+                                } else {
+                                    SharedString::new()
+                                });
                                 w.set_update_status(SharedString::from(&msg));
                                 if has || manual {
                                     set_status_tip_timed(&w, &st, msg);
