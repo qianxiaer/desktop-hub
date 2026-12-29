@@ -12,6 +12,7 @@
 Unicode True
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !ifndef VERSION
   !error "必须用 /DVERSION=X.Y.Z 传入版本号"
