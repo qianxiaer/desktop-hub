@@ -13,6 +13,7 @@ Unicode True
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
+!include "WinMessages.nsh"
 
 !insertmacro GetParameters
 !insertmacro GetOptions
@@ -61,7 +62,95 @@ VIAddVersionKey "LegalCopyright" "DesktopHub"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
+Var PrevInstallDir
+Var PrevVersion
+Var HasPrevInstall
+
+!macro STOP_DESKTOP_HUB
+  DetailPrint "正在关闭运行中的 DesktopHub..."
+  FindWindow $0 "DesktopHubTrayClass"
+  ${If} $0 != 0
+    SendMessage $0 ${WM_CLOSE} 0 0
+    Sleep 200
+  ${EndIf}
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM desktop-hub.exe'
+  Pop $0
+  Sleep 400
+!macroend
+
+!macro WAIT_DELETE_EXE EXE_FILE
+  StrCpy $R8 0
+  ${DoWhile} ${FileExists} "${EXE_FILE}"
+    ClearErrors
+    Delete "${EXE_FILE}"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R8 $R8 + 1
+    ${If} $R8 >= 10
+      ${ExitDo}
+    ${EndIf}
+    Sleep 300
+  ${Loop}
+!macroend
+
+Function .onInit
+  StrCpy $PrevInstallDir ""
+  StrCpy $PrevVersion ""
+  StrCpy $HasPrevInstall "0"
+
+  ReadRegStr $PrevInstallDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub" "InstallLocation"
+  ${If} $PrevInstallDir == ""
+    ReadRegStr $PrevInstallDir HKLM "Software\DesktopHub" "InstallDir"
+  ${EndIf}
+  ReadRegStr $PrevVersion HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub" "DisplayVersion"
+
+  ${If} $PrevInstallDir != ""
+    ${If} ${FileExists} "$PrevInstallDir\uninstall.exe"
+    ${OrIf} ${FileExists} "$PrevInstallDir\desktop-hub.exe"
+      StrCpy $HasPrevInstall "1"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $HasPrevInstall == "1"
+    ${Unless} ${Silent}
+      ${If} $PrevVersion != ""
+        StrCpy $R0 "检测到本机已安装 DesktopHub $PrevVersion（$PrevInstallDir）。$\r$\n$\r$\n点击「确定」将在安装新版本前自动关闭运行中的程序并先卸载旧版本（您的桌面收纳数据保留在「文档\DesktopHub」，不会删除）。$\r$\n点击「取消」退出安装。"
+      ${Else}
+        StrCpy $R0 "检测到本机已安装旧版 DesktopHub（$PrevInstallDir）。$\r$\n$\r$\n点击「确定」将在安装新版本前自动关闭运行中的程序并先卸载旧版本（您的桌面收纳数据保留在「文档\DesktopHub」，不会删除）。$\r$\n点击「取消」退出安装。"
+      ${EndIf}
+      MessageBox MB_OKCANCEL|MB_ICONINFORMATION "$R0" /SD IDOK IDOK +2
+      Abort
+    ${EndUnless}
+  ${EndIf}
+FunctionEnd
+
+Function StopRunningDesktopHub
+  !insertmacro STOP_DESKTOP_HUB
+FunctionEnd
+
+Function un.StopRunningDesktopHub
+  !insertmacro STOP_DESKTOP_HUB
+FunctionEnd
+
 Section "DesktopHub" SecMain
+  Call StopRunningDesktopHub
+
+  ${If} $HasPrevInstall == "1"
+    DetailPrint "正在卸载旧版本 DesktopHub..."
+    ${If} ${FileExists} "$PrevInstallDir\uninstall.exe"
+      ExecWait '"$PrevInstallDir\uninstall.exe" /S _?=$PrevInstallDir' $0
+      Delete "$PrevInstallDir\uninstall.exe"
+    ${EndIf}
+    !insertmacro WAIT_DELETE_EXE "$PrevInstallDir\desktop-hub.exe"
+    Delete "$PrevInstallDir\desktop-hub.exe.old"
+    ${If} $PrevInstallDir != $INSTDIR
+      RMDir "$PrevInstallDir"
+    ${EndIf}
+  ${EndIf}
+
+  !insertmacro WAIT_DELETE_EXE "$INSTDIR\desktop-hub.exe"
+
   SetOutPath "$INSTDIR"
   File "/oname=desktop-hub.exe" "${EXE_PATH}"
 
@@ -87,7 +176,8 @@ Section "DesktopHub" SecMain
 SectionEnd
 
 Section "Uninstall"
-  Delete "$INSTDIR\desktop-hub.exe"
+  Call un.StopRunningDesktopHub
+  !insertmacro WAIT_DELETE_EXE "$INSTDIR\desktop-hub.exe"
   Delete "$INSTDIR\desktop-hub.exe.old"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$DESKTOP\DesktopHub.lnk"
@@ -99,6 +189,7 @@ Section "Uninstall"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopHub"
   DeleteRegKey HKLM "Software\DesktopHub"
   ; 用户数据在「文档\DesktopHub」下，卸载不删除
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 SectionEnd
 
 Function .onInstSuccess
