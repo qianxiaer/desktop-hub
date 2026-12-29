@@ -1,0 +1,183 @@
+name: Release
+
+# 推送 v* Tag 触发 GitHub Release 发版；workflow_dispatch 仅允许幂等重跑
+# 当前最新版本，禁止重跑旧 Tag 把 latest 降级（见下方版本守卫）。
+# 产物：desktop-hub.exe（单文件便携版）+ SHA256SUMS.txt + latest.json，
+# 客户端检查更新读 releases/latest/download/latest.json。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要幂等重跑发版的已有 Tag（如 v0.2.0），不得低于现有最新 Release"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: "1"
+    steps:
+      - name: 解析并校验 Tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Tag 格式非法: ${RELEASE_TAG}（期望 ^vX.Y.Z 或 ^vX.Y.Z.W）" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "${GITHUB_ENV}"
+          echo "RELEASE_VERSION=${RELEASE_TAG#v}" >> "${GITHUB_ENV}"
+
+      - name: 禁止重跑旧 Tag 降级 latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          LATEST_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          echo "LATEST_TAG=${LATEST_TAG}" >> "${GITHUB_ENV}"
+          echo "现有最新 Release: ${LATEST_TAG:-<无>}，本次: ${RELEASE_TAG}"
+          if [[ -n "${LATEST_TAG}" ]]; then
+            LATEST_TAG="${LATEST_TAG}" python3 - <<'PY'
+          import os, sys
+          def parse(t):
+              parts = [int(x) for x in t.lstrip("v").split(".")]
+              return tuple((parts + [0, 0, 0, 0])[:4])
+          cur, latest = parse(os.environ["RELEASE_TAG"]), parse(os.environ["LATEST_TAG"])
+          if cur < latest:
+              print(f"::error::禁止降级发版：{os.environ['RELEASE_TAG']} 低于现有最新 {os.environ['LATEST_TAG']}", file=sys.stderr)
+              sys.exit(1)
+          PY
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: 校验版本文件一致性
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+          expected = os.environ["RELEASE_VERSION"]
+          cargo_txt = open("desktop-hub-rs/Cargo.toml", encoding="utf-8").read()
+          m = re.search(r'(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"', cargo_txt)
+          cargo = m.group(1) if m else ""
+          print(f"期望 {expected} | Cargo.toml={cargo}")
+          if cargo != expected:
+              print("版本不一致，已中止发版！", file=sys.stderr); sys.exit(1)
+          PY
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 构建 Windows 单文件 exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f app_icon.ico ]]; then
+            echo "::warning::仓库缺少 app_icon.ico，构建出的程序没有图标（不影响功能）；补传后重新发版即可"
+          fi
+          cd desktop-hub-rs
+          cargo test --release
+          cargo build --release
+
+      - name: 收集产物、校验 PE 版本、生成 SHA256SUMS 与 latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf release-out && mkdir -p release-out
+          cp -f desktop-hub-rs/target/release/desktop-hub.exe release-out/desktop-hub.exe
+          powershell -NoProfile -Command '$v = (Get-Item "release-out/desktop-hub.exe").VersionInfo.FileVersion; Write-Host "PE FileVersion: $v"; if (-not $v) { Write-Error "PE 缺少 FileVersion"; exit 1 }; $parts = @($v.Split(".") | ForEach-Object { [int]$_ }); while ($parts.Count -lt 4) { $parts += 0 }; $exp = @($env:RELEASE_VERSION.Split(".") | ForEach-Object { [int]$_ }); while ($exp.Count -lt 4) { $exp += 0 }; if (($parts -join ".") -ne ($exp -join ".")) { Write-Error "PE 版本与 Tag 不一致"; exit 1 }'
+          python3 - <<'PY'
+          import hashlib, json, os, re, sys
+          tag = os.environ["RELEASE_TAG"]
+          version = os.environ["RELEASE_VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          out_dir = "release-out"
+          exe_name = "desktop-hub.exe"
+          sums_name = "SHA256SUMS.txt"
+          def sha256_of(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+          exe_path = os.path.join(out_dir, exe_name)
+          exe_sha = sha256_of(exe_path)
+          exe_size = os.path.getsize(exe_path)
+          sums_path = os.path.join(out_dir, sums_name)
+          with open(sums_path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(f"{exe_sha}  {exe_name}\n")
+          sums_sha = sha256_of(sums_path)
+          sums_size = os.path.getsize(sums_path)
+          notes = ""
+          try:
+              changelog = open("CHANGELOG.md", encoding="utf-8").read()
+          except OSError:
+              changelog = ""
+          m = re.search(r"(?ms)^##\s+v?" + re.escape(version) + r"\s*$\n(.*?)(?=^##\s|\Z)", changelog)
+          if m:
+              notes = m.group(1).strip()
+          if not notes:
+              notes = f"DesktopHub {tag}"
+          with open(".release-notes.md", "w", encoding="utf-8", newline="\n") as f:
+              f.write(notes + "\n")
+          def asset(name, size, sha):
+              return {"name": name, "size": size, "sha256": sha, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}"}
+          manifest = {"tag_name": tag, "name": f"DesktopHub {tag}", "body": notes, "html_url": f"https://github.com/{repo}/releases/tag/{tag}", "draft": False, "prerelease": False, "assets": [asset(exe_name, exe_size, exe_sha), asset(sums_name, sums_size, sums_sha)]}
+          with open(os.path.join(out_dir, "latest.json"), "w", encoding="utf-8", newline="\n") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"exe sha256={exe_sha} size={exe_size}")
+          PY
+          cat release-out/SHA256SUMS.txt
+          cat release-out/latest.json
+          ls -la release-out
+
+      - name: 发布 GitHub Release（幂等，资产覆盖同名）
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release edit "${RELEASE_TAG}" --title "DesktopHub ${RELEASE_TAG}" --notes-file .release-notes.md --latest
+          else
+            gh release create "${RELEASE_TAG}" --title "DesktopHub ${RELEASE_TAG}" --notes-file .release-notes.md --latest --verify-tag
+          fi
+          gh release upload "${RELEASE_TAG}" \
+            release-out/desktop-hub.exe \
+            release-out/SHA256SUMS.txt \
+            release-out/latest.json \
+            --clobber
+
+      - name: 匿名自检 latest.json 入口
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
+          for i in 1 2 3 4 5; do
+            if curl -fsSL -H 'Cache-Control: no-store' "${URL}" -o .latest-check.json; then break; fi
+            sleep 5
+          done
+          python3 - <<'PY'
+          import json, os, sys
+          data = json.load(open(".latest-check.json", encoding="utf-8"))
+          tag = os.environ["RELEASE_TAG"]
+          names = [a.get("name") for a in data.get("assets") or []]
+          print(f"latest.json tag={data.get('tag_name')} assets={names}")
+          if data.get("tag_name") != tag or "desktop-hub.exe" not in names or "SHA256SUMS.txt" not in names:
+              print("latest.json 自检失败", file=sys.stderr); sys.exit(1)
+          PY
