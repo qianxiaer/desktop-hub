@@ -2271,7 +2271,8 @@ fn main() {
                         set_status_tip_timed(&w, &st, "已是最新版，无需更新");
                         return;
                     }
-                    if !info.can_hot_swap {
+                    // 便携版热替换要求目录可写；安装包流程下载到临时目录静默安装，不受此限
+                    if info.asset_kind == updater::AssetKind::Portable && !info.can_hot_swap {
                         let reason = info.writable_reason.clone().unwrap_or_else(|| "当前程序目录不可写".to_string());
                         w.set_update_status(SharedString::from(&reason));
                         set_status_tip_timed(&w, &st, reason);
