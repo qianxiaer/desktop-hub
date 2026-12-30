@@ -66,7 +66,3 @@ desktop-hub-rs/        Rust 版源码（现行版本）
 app_icon.ico           应用图标（构建时嵌入）
 prototype/             界面 HTML 原型
 ```
-
-## 迁移说明（2026-12-28）
-
-本仓库由自建 Gitea 迁移到 GitHub，为代码快照，完整提交历史保留在 Gitea 备份中。旧版 Python（PyQt6）实现已移除，现行版本为 Rust 版（`desktop-hub-rs/`）。`app_icon.ico` 为二进制文件，快照推送时需另行补回，否则构建出的程序没有图标（不影响功能）。
