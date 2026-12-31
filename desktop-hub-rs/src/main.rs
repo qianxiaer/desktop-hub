@@ -20,11 +20,12 @@ use crate::win_sys::{
     copy_to_clipboard, detect_broken_items, ensure_desktop_shortcut_on_first_launch,
     get_autostart_state, get_cursor_pos, get_desktop_dirs_signature, get_storage_base_dir,
     get_system_scale_factor, get_window_rect, get_work_area, has_tool_window_style,
-    is_window_minimized, launch_item_with_mode, load_or_extract_icon_raw, load_scaled_wallpaper,
-    load_scaled_wallpaper_raw, move_window_pos, open_in_explorer, pick_image_file,
-    prune_icon_cache, resolve_icon_key_and_target, restore_item, scan_and_clean_desktop_items,
-    send_to_trash, set_autostart_state, shell_open_async, sync_autostart_if_needed, BrokenItemInfo,
-    CleanReport, DesktopItemInfo, IconCache, RawRgba,
+    is_window_minimized, launch_item_with_mode, load_or_extract_icon_raw_if_changed,
+    load_or_extract_icon_raw_with_fp, load_scaled_wallpaper, load_scaled_wallpaper_raw,
+    move_window_pos, open_in_explorer, pick_image_file, prune_icon_cache,
+    resolve_icon_key_and_target, restore_item, scan_and_clean_desktop_items, send_to_trash,
+    set_autostart_state, shell_open_async, sync_autostart_if_needed, BrokenItemInfo, CleanReport,
+    DesktopItemInfo, IconCache, IconInsertOutcome, RawRgba,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::event::WindowEvent;
@@ -82,6 +83,7 @@ struct AppState {
     tip_clear_timer: Rc<Timer>,
     desktop_dirs_sig: Vec<(PathBuf, u128)>,
     last_sig_check: Option<Instant>,
+    last_card_icon_check: Option<Instant>,
     inbox_scan_in_flight: Rc<Cell<bool>>,
     pending_force_scan: bool,
     pending_manual_tip: bool,
@@ -100,7 +102,7 @@ enum UpdateEvent {
 
 struct WarmupPayload {
     wallpaper: Option<(String, RawRgba)>,
-    icons: Vec<(String, RawRgba)>,
+    icons: Vec<(String, u64, RawRgba)>,
     desktop_items: Vec<DesktopItemInfo>,
     clean_report: CleanReport,
     sig: Vec<(PathBuf, u128)>,
@@ -108,10 +110,9 @@ struct WarmupPayload {
 }
 
 struct AsyncInboxPayload {
-    desktop_items: Vec<DesktopItemInfo>,
-    clean_report: CleanReport,
-    icons: Vec<(String, RawRgba)>,
-    sig: Vec<(PathBuf, u128)>,
+    desktop_result: Option<(Vec<DesktopItemInfo>, CleanReport, Vec<(PathBuf, u128)>)>,
+    desktop_icons: Vec<(String, u64, RawRgba)>,
+    card_icons: Vec<(String, u64, RawRgba)>,
     notify_manual: bool,
 }
 
@@ -426,7 +427,7 @@ fn trigger_async_desktop_scan(state: &mut AppState, force: bool, notify_manual: 
         }
         return;
     }
-    if !force {
+    let (scan_desktop, check_card_icons) = if !force {
         if state
             .last_sig_check
             .is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
@@ -435,11 +436,21 @@ fn trigger_async_desktop_scan(state: &mut AppState, force: bool, notify_manual: 
         }
         state.last_sig_check = Some(Instant::now());
         let sig_now = get_desktop_dirs_signature();
-        if sig_now == state.desktop_dirs_sig {
+        let desktop_changed = sig_now != state.desktop_dirs_sig;
+        let card_icon_check_due = state
+            .last_card_icon_check
+            .map_or(true, |t| t.elapsed() >= Duration::from_secs(15));
+        if !desktop_changed && !card_icon_check_due {
             return;
         }
+        (desktop_changed, card_icon_check_due)
     } else {
         state.last_sig_check = Some(Instant::now());
+        (true, true)
+    };
+
+    if check_card_icons {
+        state.last_card_icon_check = Some(Instant::now());
     }
 
     state.inbox_scan_in_flight.set(true);
@@ -447,28 +458,68 @@ fn trigger_async_desktop_scan(state: &mut AppState, force: bool, notify_manual: 
         state.async_scan_timer.restart();
     }
     let tx = state.async_scan_tx.clone();
-    let shortcuts = state.db.get_active_shortcuts().unwrap_or_default();
+    let known_fps = state.icons.snapshot_fingerprints();
+    let shortcuts = if scan_desktop {
+        state.db.get_active_shortcuts().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let archived_items = if check_card_icons {
+        state.db.get_items_by_category(None, 1).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let auto_clean = state.auto_clean_duplicates;
     std::thread::spawn(move || {
-        let (desktop_items, clean_report) = scan_and_clean_desktop_items(&shortcuts, auto_clean);
-        let mut seen = HashSet::new();
-        let mut icons = Vec::new();
-        for item in &desktop_items {
-            let is_dir = item.item_type == "folder";
-            let (key, target, use_attrs) =
-                resolve_icon_key_and_target(&item.target_exec, &item.path, is_dir);
-            if seen.insert(key.clone()) {
-                if let Some(raw) = load_or_extract_icon_raw(&key, &target, use_attrs, is_dir) {
-                    icons.push((key, raw));
+        let mut desktop_icons = Vec::new();
+        let desktop_result = if scan_desktop {
+            let (desktop_items, clean_report) =
+                scan_and_clean_desktop_items(&shortcuts, auto_clean);
+            let mut seen_desktop = HashSet::new();
+            for item in &desktop_items {
+                let is_dir = item.item_type == "folder";
+                let (key, target, use_attrs) =
+                    resolve_icon_key_and_target(&item.target_exec, &item.path, is_dir);
+                if seen_desktop.insert(key.clone()) {
+                    let known = known_fps.get(&key).copied();
+                    if let Some((fp, raw)) = load_or_extract_icon_raw_if_changed(
+                        &key, &target, use_attrs, is_dir, known,
+                    ) {
+                        desktop_icons.push((key, fp, raw));
+                    }
+                }
+            }
+            let sig = get_desktop_dirs_signature();
+            Some((desktop_items, clean_report, sig))
+        } else {
+            None
+        };
+
+        let mut card_icons = Vec::new();
+        if check_card_icons {
+            let mut seen_cards = HashSet::new();
+            for rec in &archived_items {
+                let is_dir = rec.item_type == "folder";
+                let (key, target, use_attrs) = resolve_icon_key_and_target(
+                    &rec.target_exec_path,
+                    &rec.current_storage_path,
+                    is_dir,
+                );
+                if seen_cards.insert(key.clone()) {
+                    let known = known_fps.get(&key).copied();
+                    if let Some((fp, raw)) = load_or_extract_icon_raw_if_changed(
+                        &key, &target, use_attrs, is_dir, known,
+                    ) {
+                        card_icons.push((key, fp, raw));
+                    }
                 }
             }
         }
-        let sig = get_desktop_dirs_signature();
+
         let _ = tx.send(AsyncInboxPayload {
-            desktop_items,
-            clean_report,
-            icons,
-            sig,
+            desktop_result,
+            desktop_icons,
+            card_icons,
             notify_manual,
         });
     });
@@ -877,6 +928,7 @@ fn main() {
         tip_clear_timer,
         desktop_dirs_sig: Vec::new(),
         last_sig_check: None,
+        last_card_icon_check: None,
         inbox_scan_in_flight: Rc::clone(&inbox_scan_in_flight),
         pending_force_scan: false,
         pending_manual_tip: false,
@@ -931,8 +983,10 @@ fn main() {
             let (key, target, use_attrs) =
                 resolve_icon_key_and_target(&rec.target_exec_path, &rec.current_storage_path, is_dir);
             if seen.insert(key.clone()) {
-                if let Some(raw) = load_or_extract_icon_raw(&key, &target, use_attrs, is_dir) {
-                    icons.push((key, raw));
+                if let Some((fp, raw)) =
+                    load_or_extract_icon_raw_with_fp(&key, &target, use_attrs, is_dir)
+                {
+                    icons.push((key, fp, raw));
                 }
             }
         }
@@ -941,8 +995,10 @@ fn main() {
             let (key, target, use_attrs) =
                 resolve_icon_key_and_target(&item.target_exec, &item.path, is_dir);
             if seen.insert(key.clone()) {
-                if let Some(raw) = load_or_extract_icon_raw(&key, &target, use_attrs, is_dir) {
-                    icons.push((key, raw));
+                if let Some((fp, raw)) =
+                    load_or_extract_icon_raw_with_fp(&key, &target, use_attrs, is_dir)
+                {
+                    icons.push((key, fp, raw));
                 }
             }
         }
@@ -1163,12 +1219,13 @@ fn main() {
                         }
                     }
 
-                    for (k, raw) in payload.icons {
-                        st.icons.insert_raw(k, raw);
+                    for (k, fp, raw) in payload.icons {
+                        st.icons.insert_raw_with_fp(k, fp, raw);
                     }
 
                     st.desktop_dirs_sig = payload.sig;
                     st.last_sig_check = Some(Instant::now());
+                    st.last_card_icon_check = Some(Instant::now());
                     apply_broken_items(&w, &mut st, payload.broken_items);
                     apply_inbox_items(&w, &mut st, payload.desktop_items, payload.clean_report);
                     if !st.user_toggled_drawer {
@@ -1236,19 +1293,44 @@ fn main() {
             scan_timer_cb.stop();
             let Some(w) = ww.upgrade() else { return };
             let mut st = st_ref.borrow_mut();
-            for (k, raw) in payload.icons {
-                st.icons.insert_raw(k, raw);
+            for (k, fp, raw) in payload.desktop_icons {
+                st.icons.insert_raw_with_fp(k, fp, raw);
             }
-            let had_clean_msg = !payload.clean_report.cleaned.is_empty() || !payload.clean_report.failed.is_empty();
-            st.desktop_dirs_sig = payload.sig;
-            apply_inbox_items(&w, &mut st, payload.desktop_items, payload.clean_report);
-            if payload.notify_manual && !had_clean_msg {
-                let cnt = st.all_desktop_items.len();
-                set_status_tip_timed(&w, &st, format!("桌面扫描完成，当前 {cnt} 项待整理"));
+            let mut updated_card_icons = 0usize;
+            let mut any_card_icon_changed = false;
+            for (k, fp, raw) in payload.card_icons {
+                match st.icons.insert_raw_with_fp(k, fp, raw) {
+                    IconInsertOutcome::Updated => {
+                        updated_card_icons += 1;
+                        any_card_icon_changed = true;
+                    }
+                    IconInsertOutcome::Inserted => {
+                        any_card_icon_changed = true;
+                    }
+                    IconInsertOutcome::Unchanged => {}
+                }
             }
-            if !st.user_toggled_drawer {
-                st.is_drawer_visible = !st.all_desktop_items.is_empty();
-                w.set_show_drawer(st.is_drawer_visible);
+            if let Some((desktop_items, clean_report, sig)) = payload.desktop_result {
+                let had_clean_msg =
+                    !clean_report.cleaned.is_empty() || !clean_report.failed.is_empty();
+                st.desktop_dirs_sig = sig;
+                apply_inbox_items(&w, &mut st, desktop_items, clean_report);
+                if payload.notify_manual && !had_clean_msg {
+                    let cnt = st.all_desktop_items.len();
+                    let msg = if updated_card_icons > 0 {
+                        format!("桌面扫描完成，当前 {cnt} 项待整理，已刷新 {updated_card_icons} 个变更图标")
+                    } else {
+                        format!("桌面扫描完成，当前 {cnt} 项待整理")
+                    };
+                    set_status_tip_timed(&w, &st, msg);
+                }
+                if !st.user_toggled_drawer {
+                    st.is_drawer_visible = !st.all_desktop_items.is_empty();
+                    w.set_show_drawer(st.is_drawer_visible);
+                }
+            }
+            if any_card_icon_changed {
+                reload_cards(&w, &mut st);
             }
             if st.pending_force_scan {
                 st.pending_force_scan = false;

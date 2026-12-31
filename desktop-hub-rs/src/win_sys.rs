@@ -1033,6 +1033,224 @@ fn file_mtime_secs(path: &str) -> u64 {
         .unwrap_or(0)
 }
 
+struct Fnv64(u64);
+
+impl Fnv64 {
+    fn new() -> Self {
+        Self(0xcbf29ce484222325)
+    }
+
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= b as u64;
+            self.0 = self.0.wrapping_mul(0x100000001b3);
+        }
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.write_bytes(&v.to_le_bytes());
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.write_bytes(&v.to_le_bytes());
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.write_bytes(&v.to_le_bytes());
+    }
+
+    fn write_str_lower(&mut self, s: &str) {
+        for b in s.as_bytes() {
+            self.write_bytes(&[b.to_ascii_lowercase()]);
+        }
+        self.write_bytes(&[0xff]);
+    }
+
+    fn finish(self) -> u64 {
+        self.0
+    }
+}
+
+fn file_stamp(path: &str) -> (u64, u32, u64) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0, 0);
+    };
+    let (secs, nanos) = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| (d.as_secs(), d.subsec_nanos()))
+        .unwrap_or((0, 0));
+    (secs, nanos, meta.len())
+}
+
+fn hash_file_stamp(h: &mut Fnv64, path: &str) {
+    h.write_str_lower(path);
+    let (secs, nanos, len) = file_stamp(path);
+    h.write_u64(secs);
+    h.write_u32(nanos);
+    h.write_u64(len);
+}
+
+fn is_direct_icon_container(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            e.eq_ignore_ascii_case("exe")
+                || e.eq_ignore_ascii_case("ico")
+                || e.eq_ignore_ascii_case("dll")
+                || e.eq_ignore_ascii_case("scr")
+        })
+}
+
+fn resolve_desktop_ini_icon_file(dir_path: &Path) -> Option<String> {
+    let ini_path = dir_path.join("desktop.ini");
+    let meta = std::fs::metadata(&ini_path).ok()?;
+    if meta.len() > 65_536 {
+        return None;
+    }
+    let bytes = std::fs::read(&ini_path).ok()?;
+    let text = if bytes.starts_with(&[0xff, 0xfe]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+
+    let mut icon_resource = None;
+    let mut icon_file = None;
+    for line in text.lines() {
+        let s = line.trim();
+        if s.is_empty() || s.starts_with(';') || s.starts_with('#') || s.starts_with('[') {
+            continue;
+        }
+        let Some((k, v)) = s.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if key.eq_ignore_ascii_case("IconResource") && !val.is_empty() {
+            let path_part = match val.rsplit_once(',') {
+                Some((p, idx)) if idx.trim().parse::<i32>().is_ok() => p,
+                _ => val,
+            };
+            let cleaned = path_part.trim().trim_matches('"').trim();
+            if !cleaned.is_empty() {
+                icon_resource = Some(expand_env_vars(cleaned));
+            }
+        } else if key.eq_ignore_ascii_case("IconFile") && !val.is_empty() {
+            let cleaned = val.trim_matches('"').trim();
+            if !cleaned.is_empty() {
+                icon_file = Some(expand_env_vars(cleaned));
+            }
+        }
+    }
+
+    let raw = icon_resource.or(icon_file)?;
+    let p = Path::new(&raw);
+    if p.is_absolute() {
+        Some(raw)
+    } else {
+        Some(dir_path.join(p).to_string_lossy().into_owned())
+    }
+}
+
+enum ResolvedIconTarget {
+    Lnk {
+        icon_loc: Option<(String, i32)>,
+        target_path: String,
+    },
+    Url {
+        icon_loc: Option<(String, i32)>,
+    },
+    Other,
+}
+
+fn compute_icon_fingerprint_and_meta(
+    key: &str,
+    target: &str,
+    use_attrs: bool,
+    is_dir: bool,
+) -> (u64, ResolvedIconTarget) {
+    let is_shared = key == "__std_folder__" || key == "__std_file__" || key.starts_with("ext:");
+    if is_shared || use_attrs {
+        return (0, ResolvedIconTarget::Other);
+    }
+
+    let mut h = Fnv64::new();
+    hash_file_stamp(&mut h, target);
+
+    if !is_dir {
+        if let Some(ext) = Path::new(target).extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("lnk") {
+                let (icon_loc, target_path) = resolve_lnk_icon_and_target(Path::new(target));
+                if let Some((ref ip, idx)) = icon_loc {
+                    h.write_bytes(b"loc");
+                    h.write_str_lower(ip);
+                    h.write_i32(idx);
+                    hash_file_stamp(&mut h, ip);
+                }
+                if !target_path.is_empty() {
+                    h.write_bytes(b"tgt");
+                    hash_file_stamp(&mut h, &target_path);
+                    let tp = Path::new(&target_path);
+                    if tp.is_dir() {
+                        let ini_str = tp.join("desktop.ini").to_string_lossy().into_owned();
+                        h.write_bytes(b"tini");
+                        hash_file_stamp(&mut h, &ini_str);
+                        if let Some(icon_f) = resolve_desktop_ini_icon_file(tp) {
+                            h.write_bytes(b"ticon");
+                            hash_file_stamp(&mut h, &icon_f);
+                        }
+                    }
+                }
+                return (
+                    h.finish(),
+                    ResolvedIconTarget::Lnk {
+                        icon_loc,
+                        target_path,
+                    },
+                );
+            }
+            if ext.eq_ignore_ascii_case("url") {
+                let icon_loc = resolve_url_icon_location(Path::new(target));
+                if let Some((ref ip, idx)) = icon_loc {
+                    h.write_bytes(b"url");
+                    h.write_str_lower(ip);
+                    h.write_i32(idx);
+                    hash_file_stamp(&mut h, ip);
+                }
+                return (h.finish(), ResolvedIconTarget::Url { icon_loc });
+            }
+        }
+    } else {
+        let dir_p = Path::new(target);
+        let ini_str = dir_p.join("desktop.ini").to_string_lossy().into_owned();
+        h.write_bytes(b"ini");
+        hash_file_stamp(&mut h, &ini_str);
+        if let Some(icon_f) = resolve_desktop_ini_icon_file(dir_p) {
+            h.write_bytes(b"icon");
+            hash_file_stamp(&mut h, &icon_f);
+        }
+    }
+
+    (h.finish(), ResolvedIconTarget::Other)
+}
+
+#[cfg(test)]
+pub fn compute_icon_fingerprint(
+    key: &str,
+    target: &str,
+    use_attrs: bool,
+    is_dir: bool,
+) -> u64 {
+    compute_icon_fingerprint_and_meta(key, target, use_attrs, is_dir).0
+}
+
 pub fn load_scaled_wallpaper_raw(path: &str, max_w: u32, max_h: u32) -> Option<RawRgba> {
     let cache_file = get_icon_cache_dir().join("wallpaper_v1.rgba");
     let path_hash = fnv1a_64(&path.to_lowercase());
@@ -1185,51 +1403,64 @@ pub fn resolve_icon_key_and_target(
     }
 }
 
-pub fn load_or_extract_icon_raw(
+pub fn load_or_extract_icon_raw_if_changed(
     key: &str,
     target: &str,
     use_attrs: bool,
     is_dir: bool,
-) -> Option<RawRgba> {
-    let is_shared = key == "__std_folder__" || key == "__std_file__" || key.starts_with("ext:");
-    let expected_mtime = if is_shared || use_attrs {
-        0
-    } else {
-        file_mtime_secs(target)
-    };
+    known_fp: Option<u64>,
+) -> Option<(u64, RawRgba)> {
+    let (expected_fp, meta) = compute_icon_fingerprint_and_meta(key, target, use_attrs, is_dir);
+    if known_fp == Some(expected_fp) {
+        return None;
+    }
+
     let cache_file = get_icon_cache_dir().join(format!("v1_{:016x}.rgba", fnv1a_64(key)));
 
     if let Ok(bytes) = std::fs::read(&cache_file) {
-        if bytes.len() >= 20 && &bytes[0..4] == b"DHI1" {
+        if bytes.len() >= 20 && &bytes[0..4] == b"DHI2" {
             let cw = u32::from_le_bytes(bytes[4..8].try_into().ok()?);
             let ch = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
-            let c_mtime = u64::from_le_bytes(bytes[12..20].try_into().ok()?);
-            let expected = 20usize.saturating_add((cw as usize).saturating_mul(ch as usize).saturating_mul(4));
-            if c_mtime == expected_mtime
+            let c_fp = u64::from_le_bytes(bytes[12..20].try_into().ok()?);
+            let expected =
+                20usize.saturating_add((cw as usize).saturating_mul(ch as usize).saturating_mul(4));
+            if c_fp == expected_fp
                 && (1..=256).contains(&cw)
                 && (1..=256).contains(&ch)
                 && bytes.len() == expected
             {
-                return Some(RawRgba {
-                    width: cw,
-                    height: ch,
-                    pixels: bytes[20..].to_vec(),
-                });
+                return Some((
+                    expected_fp,
+                    RawRgba {
+                        width: cw,
+                        height: ch,
+                        pixels: bytes[20..].to_vec(),
+                    },
+                ));
             }
         }
     }
 
-    let raw = extract_icon_raw_for_path(target, use_attrs, is_dir)?;
+    let raw = extract_icon_raw_with_meta(target, use_attrs, is_dir, meta)?;
     if raw.pixels.len() == (raw.width as usize) * (raw.height as usize) * 4 {
         let mut buf = Vec::with_capacity(20 + raw.pixels.len());
-        buf.extend_from_slice(b"DHI1");
+        buf.extend_from_slice(b"DHI2");
         buf.extend_from_slice(&raw.width.to_le_bytes());
         buf.extend_from_slice(&raw.height.to_le_bytes());
-        buf.extend_from_slice(&expected_mtime.to_le_bytes());
+        buf.extend_from_slice(&expected_fp.to_le_bytes());
         buf.extend_from_slice(&raw.pixels);
         let _ = std::fs::write(&cache_file, &buf);
     }
-    Some(raw)
+    Some((expected_fp, raw))
+}
+
+pub fn load_or_extract_icon_raw_with_fp(
+    key: &str,
+    target: &str,
+    use_attrs: bool,
+    is_dir: bool,
+) -> Option<(u64, RawRgba)> {
+    load_or_extract_icon_raw_if_changed(key, target, use_attrs, is_dir, None)
 }
 
 /// 清理 IconCache 目录中已失效或超出数量上限的过期孤儿 `.rgba` 缓存
@@ -1300,8 +1531,15 @@ pub fn prune_icon_cache(active_keys: &HashSet<String>, keep_wallpaper: bool) -> 
 }
 
 // --- 系统文件图标提取与缓存 ---
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconInsertOutcome {
+    Unchanged,
+    Inserted,
+    Updated,
+}
+
 pub struct IconCache {
-    cache: HashMap<String, Image>,
+    cache: HashMap<String, (u64, Image)>,
     fallback: Option<Image>,
 }
 
@@ -1313,23 +1551,35 @@ impl IconCache {
         }
     }
 
-    pub fn insert_raw(&mut self, key: String, raw: RawRgba) {
-        if !self.cache.contains_key(&key) {
-            self.cache.insert(key, raw.into_slint_image());
+    pub fn snapshot_fingerprints(&self) -> HashMap<String, u64> {
+        self.cache.iter().map(|(k, (fp, _))| (k.clone(), *fp)).collect()
+    }
+
+    pub fn insert_raw_with_fp(&mut self, key: String, fp: u64, raw: RawRgba) -> IconInsertOutcome {
+        if let Some((old_fp, img)) = self.cache.get_mut(&key) {
+            if *old_fp == fp {
+                return IconInsertOutcome::Unchanged;
+            }
+            *old_fp = fp;
+            *img = raw.into_slint_image();
+            return IconInsertOutcome::Updated;
         }
+        self.cache.insert(key, (fp, raw.into_slint_image()));
+        IconInsertOutcome::Inserted
     }
 
     pub fn get_icon(&mut self, primary_path: &str, fallback_path: &str, is_dir: bool) -> Image {
         let (key, target, use_attrs) = resolve_icon_key_and_target(primary_path, fallback_path, is_dir);
 
-        if let Some(img) = self.cache.get(&key) {
+        if let Some((_, img)) = self.cache.get(&key) {
             return img.clone();
         }
 
-        let result = load_or_extract_icon_raw(&key, &target, use_attrs, is_dir)
-            .map(RawRgba::into_slint_image)
-            .unwrap_or_else(|| self.default_blank());
-        self.cache.insert(key, result.clone());
+        let (fp, result) = match load_or_extract_icon_raw_with_fp(&key, &target, use_attrs, is_dir) {
+            Some((fp, raw)) => (fp, raw.into_slint_image()),
+            None => (0, self.default_blank()),
+        };
+        self.cache.insert(key, (fp, result.clone()));
         result
     }
 
@@ -1466,8 +1716,11 @@ fn extract_icon_by_location(icon_path: &str, icon_index: i32) -> Option<RawRgba>
     })
 }
 
-fn extract_icon_raw_for_lnk(lnk_path: &str) -> Option<RawRgba> {
-    let (icon_loc, target_path) = resolve_lnk_icon_and_target(Path::new(lnk_path));
+fn extract_icon_raw_for_lnk_resolved(
+    lnk_path: &str,
+    icon_loc: Option<(String, i32)>,
+    target_path: String,
+) -> Option<RawRgba> {
     let norm_target = normalize_target_path(&target_path);
     let target_exists = !target_path.is_empty() && Path::new(&target_path).exists();
 
@@ -1491,6 +1744,11 @@ fn extract_icon_raw_for_lnk(lnk_path: &str) -> Option<RawRgba> {
 
     if target_exists {
         let target_is_dir = Path::new(&target_path).is_dir();
+        if !target_is_dir && is_direct_icon_container(&target_path) {
+            if let Some(raw) = extract_icon_by_location(&target_path, 0) {
+                return Some(raw);
+            }
+        }
         if let Some(raw) = extract_icon_raw_via_shell(&target_path, false, target_is_dir) {
             return Some(raw);
         }
@@ -1507,23 +1765,43 @@ fn extract_icon_raw_for_lnk(lnk_path: &str) -> Option<RawRgba> {
     extract_icon_raw_via_shell(lnk_path, false, false)
 }
 
-fn extract_icon_raw_for_path(path: &str, use_attrs: bool, is_dir: bool) -> Option<RawRgba> {
+#[cfg(test)]
+fn extract_icon_raw_for_lnk(lnk_path: &str) -> Option<RawRgba> {
+    let (icon_loc, target_path) = resolve_lnk_icon_and_target(Path::new(lnk_path));
+    extract_icon_raw_for_lnk_resolved(lnk_path, icon_loc, target_path)
+}
+
+fn extract_icon_raw_with_meta(
+    target: &str,
+    use_attrs: bool,
+    is_dir: bool,
+    meta: ResolvedIconTarget,
+) -> Option<RawRgba> {
     if !use_attrs && !is_dir {
-        let p = Path::new(path);
-        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-            if ext.eq_ignore_ascii_case("lnk") {
-                return extract_icon_raw_for_lnk(path);
+        match meta {
+            ResolvedIconTarget::Lnk {
+                icon_loc,
+                target_path,
+            } => {
+                return extract_icon_raw_for_lnk_resolved(target, icon_loc, target_path);
             }
-            if ext.eq_ignore_ascii_case("url") {
-                if let Some((icon_path, icon_index)) = resolve_url_icon_location(p) {
+            ResolvedIconTarget::Url { icon_loc } => {
+                if let Some((icon_path, icon_index)) = icon_loc {
                     if let Some(raw) = extract_icon_by_location(&icon_path, icon_index) {
+                        return Some(raw);
+                    }
+                }
+            }
+            ResolvedIconTarget::Other => {
+                if is_direct_icon_container(target) {
+                    if let Some(raw) = extract_icon_by_location(target, 0) {
                         return Some(raw);
                     }
                 }
             }
         }
     }
-    extract_icon_raw_via_shell(path, use_attrs, is_dir)
+    extract_icon_raw_via_shell(target, use_attrs, is_dir)
 }
 
 fn extract_icon_raw_via_shell(path: &str, use_attrs: bool, is_dir: bool) -> Option<RawRgba> {
@@ -1976,6 +2254,7 @@ mod tests {
         for p in [
             r"C:\Users\Administrator\Documents\DesktopHub\Storage\Shortcuts\娱乐休闲\抖音.lnk",
             r"C:\Users\Administrator\Documents\DesktopHub\Storage\Shortcuts\娱乐休闲\Telegram.lnk",
+            r"C:\Users\Alex\Documents\DesktopHub\Storage\Shortcuts\办公通讯\LiteOffice.lnk",
         ] {
             if Path::new(p).exists() {
                 let raw = extract_icon_raw_for_lnk(p)
@@ -1984,5 +2263,68 @@ mod tests {
                 assert!(has_opaque_pixels(&raw.pixels));
             }
         }
+    }
+
+    #[test]
+    fn test_icon_fingerprint_tracks_lnk_target_changes() {
+        let tmp = std::env::temp_dir();
+        let pid = std::process::id();
+        let target_path = tmp.join(format!("desktophub_fp_target_{pid}.exe"));
+        let lnk_path = tmp.join(format!("desktophub_fp_link_{pid}.lnk"));
+
+        std::fs::write(&target_path, b"old-binary-payload").unwrap();
+        {
+            let _com = ComGuard::new();
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                let w_target = to_wide(&target_path.to_string_lossy());
+                link.SetPath(PCWSTR(w_target.as_ptr())).unwrap();
+                let pf: IPersistFile = link.cast().unwrap();
+                let w_lnk = to_wide(&lnk_path.to_string_lossy());
+                pf.Save(PCWSTR(w_lnk.as_ptr()), BOOL(1)).unwrap();
+            }
+        }
+
+        let target_str = target_path.to_string_lossy().into_owned();
+        let lnk_str = lnk_path.to_string_lossy().into_owned();
+        let (key, resolved_target, use_attrs) =
+            resolve_icon_key_and_target(&target_str, &lnk_str, false);
+
+        let fp1 = compute_icon_fingerprint(&key, &resolved_target, use_attrs, false);
+        std::fs::write(&target_path, b"updated-binary-payload-v2").unwrap();
+        let fp2 = compute_icon_fingerprint(&key, &resolved_target, use_attrs, false);
+
+        let _ = std::fs::remove_file(&lnk_path);
+        let _ = std::fs::remove_file(&target_path);
+
+        assert_ne!(fp1, 0);
+        assert_ne!(fp1, fp2);
+    }
+
+    #[test]
+    fn test_icon_cache_insert_outcome_transitions() {
+        let mut cache = IconCache::new();
+        let mk_raw = |v: u8| RawRgba {
+            width: 2,
+            height: 2,
+            pixels: vec![v; 2 * 2 * 4],
+        };
+
+        assert_eq!(
+            cache.insert_raw_with_fp("k1".to_string(), 100, mk_raw(1)),
+            IconInsertOutcome::Inserted
+        );
+        assert_eq!(
+            cache.insert_raw_with_fp("k1".to_string(), 100, mk_raw(1)),
+            IconInsertOutcome::Unchanged
+        );
+        assert_eq!(
+            cache.insert_raw_with_fp("k1".to_string(), 200, mk_raw(2)),
+            IconInsertOutcome::Updated
+        );
+
+        let fps = cache.snapshot_fingerprints();
+        assert_eq!(fps.get("k1"), Some(&200));
     }
 }

@@ -400,8 +400,255 @@ fn is_safe_asset_name(name: &str) -> bool {
         && !name.ends_with(' ')
 }
 
-fn build_agent() -> ureq::Agent {
+fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let normalize = |val: &str, default_scheme: &str| -> Option<String> {
+        let v = val.trim();
+        if v.is_empty() {
+            return None;
+        }
+        if v.contains("://") {
+            Some(v.to_string())
+        } else {
+            Some(format!("{default_scheme}://{v}"))
+        }
+    };
+
+    if trimmed.contains('=') {
+        let mut https_val = None;
+        let mut http_val = None;
+        let mut socks_val = None;
+        for part in trimmed.split(';').flat_map(|s| s.split_whitespace()) {
+            let Some((k, v)) = part.split_once('=') else {
+                continue;
+            };
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim();
+            if val.is_empty() {
+                continue;
+            }
+            match key.as_str() {
+                "https" if https_val.is_none() => https_val = Some(val),
+                "http" if http_val.is_none() => http_val = Some(val),
+                "socks" | "socks5" | "socks4" if socks_val.is_none() => socks_val = Some(val),
+                _ => {}
+            }
+        }
+        if let Some(v) = https_val {
+            return normalize(v, "http");
+        }
+        if let Some(v) = http_val {
+            return normalize(v, "http");
+        }
+        if let Some(v) = socks_val {
+            return normalize(v, "socks5");
+        }
+        return None;
+    }
+
+    normalize(trimmed, "http")
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_pi = None;
+    let mut star_ti = 0usize;
+
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star_pi = Some(pi);
+            pi += 1;
+            star_ti = ti;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn proxy_override_bypasses_host(override_str: &str, host: &str) -> bool {
+    let host_lower = host.trim().to_ascii_lowercase();
+    if host_lower.is_empty() {
+        return false;
+    }
+    for raw_entry in override_str.split([';', ',']) {
+        let mut rule = raw_entry.trim();
+        if rule.is_empty() || rule.eq_ignore_ascii_case("<local>") {
+            continue;
+        }
+        if let Some((h, port)) = rule.rsplit_once(':') {
+            if !h.contains(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+                rule = h;
+            }
+        }
+        let rule_lower = rule.to_ascii_lowercase();
+        if rule_lower == "*" || wildcard_match(&rule_lower, &host_lower) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn read_win_internet_settings_proxy() -> Option<ureq::Proxy> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
+    };
+
+    const SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+    let w_subkey: Vec<u16> = SUBKEY.encode_utf16().chain(std::iter::once(0)).collect();
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(w_subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return None;
+        }
+
+        let read_dword = |name: &str| -> Option<u32> {
+            let w_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut val_type = REG_VALUE_TYPE::default();
+            let mut data: u32 = 0;
+            let mut byte_len = std::mem::size_of::<u32>() as u32;
+            let res = RegQueryValueExW(
+                hkey,
+                PCWSTR(w_name.as_ptr()),
+                None,
+                Some(&mut val_type),
+                Some(&mut data as *mut u32 as *mut u8),
+                Some(&mut byte_len),
+            );
+            if res.is_ok() && val_type == REG_DWORD && byte_len == std::mem::size_of::<u32>() as u32
+            {
+                Some(data)
+            } else {
+                None
+            }
+        };
+
+        let read_string = |name: &str| -> Option<String> {
+            let w_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut val_type = REG_VALUE_TYPE::default();
+            let mut byte_len: u32 = 0;
+            if RegQueryValueExW(
+                hkey,
+                PCWSTR(w_name.as_ptr()),
+                None,
+                Some(&mut val_type),
+                None,
+                Some(&mut byte_len),
+            )
+            .is_err()
+                || byte_len == 0
+                || (val_type != REG_SZ && val_type != REG_EXPAND_SZ)
+            {
+                return None;
+            }
+            let u16_len = (byte_len as usize).div_ceil(2);
+            let mut buf = vec![0u16; u16_len];
+            let mut actual_len = (buf.len() * 2) as u32;
+            if RegQueryValueExW(
+                hkey,
+                PCWSTR(w_name.as_ptr()),
+                None,
+                Some(&mut val_type),
+                Some(buf.as_mut_ptr() as *mut u8),
+                Some(&mut actual_len),
+            )
+            .is_err()
+            {
+                return None;
+            }
+            let char_len = (actual_len as usize / 2).min(buf.len());
+            let slice = &buf[..char_len];
+            let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+            Some(String::from_utf16_lossy(&slice[..end]))
+        };
+
+        let result = (|| {
+            if read_dword("ProxyEnable").unwrap_or(0) != 1 {
+                return None;
+            }
+            if let Some(ov) = read_string("ProxyOverride") {
+                if proxy_override_bypasses_host(&ov, GITHUB_HOST) {
+                    return None;
+                }
+            }
+            let raw_server = read_string("ProxyServer")?;
+            let proxy_url = parse_windows_proxy_server(&raw_server)?;
+            ureq::Proxy::new(&proxy_url).ok()
+        })();
+
+        let _ = RegCloseKey(hkey);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn read_win_internet_settings_proxy() -> Option<ureq::Proxy> {
+    None
+}
+
+fn resolve_system_proxy() -> Option<ureq::Proxy> {
+    if let Some(p) = ureq::Proxy::try_from_env() {
+        return Some(p);
+    }
+    read_win_internet_settings_proxy()
+}
+
+fn proxy_display_label(proxy: &ureq::Proxy) -> String {
+    format!("{}:{}", proxy.host(), proxy.port())
+}
+
+fn format_error_chain(err: &dyn std::error::Error) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur: Option<&dyn std::error::Error> = Some(err);
+    while let Some(e) = cur {
+        let msg = e.to_string();
+        if !msg.is_empty() && parts.last() != Some(&msg) {
+            parts.push(msg);
+        }
+        cur = e.source();
+    }
+    parts.join(" -> ")
+}
+
+fn format_proxy_suffix(proxy_label: Option<&str>) -> String {
+    proxy_label
+        .map(|p| format!("（系统代理 {p}）"))
+        .unwrap_or_default()
+}
+
+fn build_agent() -> (ureq::Agent, Option<String>) {
+    let proxy = resolve_system_proxy();
+    let proxy_label = proxy.as_ref().map(proxy_display_label);
     let config = ureq::config::Config::builder()
+        .proxy(proxy)
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(20)))
@@ -412,7 +659,7 @@ fn build_agent() -> ureq::Agent {
                 .build(),
         )
         .build();
-    config.new_agent()
+    (config.new_agent(), proxy_label)
 }
 
 /// 发起 GET 并手动逐跳校验重定向，返回最终响应（调用方负责限额读取 body）。
@@ -420,6 +667,7 @@ fn http_get_following(
     agent: &ureq::Agent,
     initial_url: &str,
     what: &str,
+    proxy_label: Option<&str>,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
     let mut current = initial_url.to_string();
     for hop in 0..=MAX_REDIRECTS {
@@ -431,7 +679,13 @@ fn http_get_following(
                 concat!("DesktopHub/", env!("CARGO_PKG_VERSION")),
             )
             .call()
-            .map_err(|e| format!("请求{what}失败: {e}"))?;
+            .map_err(|e| {
+                format!(
+                    "请求{what}失败: {}{}",
+                    format_error_chain(&e),
+                    format_proxy_suffix(proxy_label)
+                )
+            })?;
         let status = resp.status().as_u16();
         if (300..400).contains(&status) {
             if hop == MAX_REDIRECTS {
@@ -470,8 +724,8 @@ fn http_get_following(
 }
 
 fn fetch_bytes_limited(url: &str, limit: u64, what: &str) -> Result<Vec<u8>, String> {
-    let agent = build_agent();
-    let mut resp = http_get_following(&agent, url, what)?;
+    let (agent, proxy_label) = build_agent();
+    let mut resp = http_get_following(&agent, url, what, proxy_label.as_deref())?;
     if let Some(len) = resp.body_mut().content_length() {
         if len > limit {
             return Err(format!("{what}超出大小上限（{len} 字节）"));
@@ -481,9 +735,13 @@ fn fetch_bytes_limited(url: &str, limit: u64, what: &str) -> Result<Vec<u8>, Str
     let mut buf = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
-        let n = reader
-            .read(&mut chunk)
-            .map_err(|e| format!("读取{what}失败: {e}"))?;
+        let n = reader.read(&mut chunk).map_err(|e| {
+            format!(
+                "读取{what}失败: {}{}",
+                format_error_chain(&e),
+                format_proxy_suffix(proxy_label.as_deref())
+            )
+        })?;
         if n == 0 {
             break;
         }
@@ -967,8 +1225,8 @@ fn download_update_inner(
     ));
 
     let download_result = (|| -> Result<(String, u64), String> {
-        let agent = build_agent();
-        let mut resp = http_get_following(&agent, &info.asset_url, "更新包")?;
+        let (agent, proxy_label) = build_agent();
+        let mut resp = http_get_following(&agent, &info.asset_url, "更新包", proxy_label.as_deref())?;
         let total = resp.body_mut().content_length().unwrap_or(info.asset_size);
         if total > MAX_UPDATE_ASSET_BYTES {
             return Err("更新包超出大小上限".to_string());
@@ -983,9 +1241,13 @@ fn download_update_inner(
         let mut downloaded = 0u64;
         let mut chunk = [0u8; 64 * 1024];
         loop {
-            let n = reader
-                .read(&mut chunk)
-                .map_err(|e| format!("下载更新包失败: {e}"))?;
+            let n = reader.read(&mut chunk).map_err(|e| {
+                format!(
+                    "下载更新包失败: {}{}",
+                    format_error_chain(&e),
+                    format_proxy_suffix(proxy_label.as_deref())
+                )
+            })?;
             if n == 0 {
                 break;
             }
@@ -1343,5 +1605,89 @@ mod tests {
         )
         .is_err());
         assert!(verify_pe_bytes_version(&[], ParsedVersion(0, 2, 0, 0)).is_err());
+    }
+
+    #[test]
+    fn parse_windows_proxy_server_variants() {
+        assert_eq!(parse_windows_proxy_server(""), None);
+        assert_eq!(parse_windows_proxy_server("   "), None);
+
+        let single = parse_windows_proxy_server("127.0.0.1:7897").unwrap();
+        assert_eq!(single, "http://127.0.0.1:7897");
+        assert!(ureq::Proxy::new(&single).is_ok());
+
+        let with_http = parse_windows_proxy_server("http://127.0.0.1:7897").unwrap();
+        assert_eq!(with_http, "http://127.0.0.1:7897");
+        assert!(ureq::Proxy::new(&with_http).is_ok());
+
+        let with_socks = parse_windows_proxy_server("socks5://127.0.0.1:7898").unwrap();
+        assert_eq!(with_socks, "socks5://127.0.0.1:7898");
+        assert!(ureq::Proxy::new(&with_socks).is_ok());
+
+        let per_proto_https =
+            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892")
+                .unwrap();
+        assert_eq!(per_proto_https, "http://127.0.0.1:7891");
+        assert!(ureq::Proxy::new(&per_proto_https).is_ok());
+
+        let per_proto_http =
+            parse_windows_proxy_server("http=127.0.0.1:7890;socks=127.0.0.1:7892").unwrap();
+        assert_eq!(per_proto_http, "http://127.0.0.1:7890");
+        assert!(ureq::Proxy::new(&per_proto_http).is_ok());
+
+        let per_proto_socks = parse_windows_proxy_server("ftp=127.0.0.1:21;socks=127.0.0.1:7892").unwrap();
+        assert_eq!(per_proto_socks, "socks5://127.0.0.1:7892");
+        assert!(ureq::Proxy::new(&per_proto_socks).is_ok());
+    }
+
+    #[test]
+    fn proxy_override_matching() {
+        let local_list = "localhost;127.*;192.168.*;10.*;<local>";
+        assert!(!proxy_override_bypasses_host(local_list, "github.com"));
+        assert!(proxy_override_bypasses_host(local_list, "localhost"));
+        assert!(proxy_override_bypasses_host(local_list, "127.0.0.1"));
+        assert!(proxy_override_bypasses_host("*.github.com", "api.github.com"));
+        assert!(!proxy_override_bypasses_host("*.github.com", "github.com"));
+        assert!(proxy_override_bypasses_host("github.com:443", "github.com"));
+        assert!(proxy_override_bypasses_host("*", "github.com"));
+    }
+
+    #[test]
+    fn format_error_chain_expands_nested_sources() {
+        #[derive(Debug)]
+        struct InnerErr;
+        impl std::fmt::Display for InnerErr {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "底层连接超时")
+            }
+        }
+        impl std::error::Error for InnerErr {}
+
+        #[derive(Debug)]
+        struct OuterErr(InnerErr);
+        impl std::fmt::Display for OuterErr {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "请求失败")
+            }
+        }
+        impl std::error::Error for OuterErr {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+
+        let err = OuterErr(InnerErr);
+        assert_eq!(format_error_chain(&err), "请求失败 -> 底层连接超时");
+    }
+
+    #[test]
+    #[ignore = "需要连接 GitHub Releases 实网验证系统代理"]
+    fn live_check_for_updates_via_system_proxy() {
+        let info = check_for_updates().expect("应通过系统代理成功检查更新");
+        assert!(!info.latest_version.is_empty());
+        println!(
+            "live check ok: current={}, latest={}, has_update={}",
+            info.current_version, info.latest_version, info.has_update
+        );
     }
 }
